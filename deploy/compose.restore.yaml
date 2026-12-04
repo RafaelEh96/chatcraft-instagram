@@ -1,0 +1,10 @@
+# Restore-only overlay: app cannot reach the internet or Meta, and its worker
+# should remain disabled if the app is deliberately started for inspection.
+services:
+  app:
+    environment:
+      Worker__Enabled: "false"
+
+networks:
+  egress:
+    internal: true

@@ -1,0 +1,297 @@
+@page "/painel"
+@attribute [Authorize]
+@inject ChatCraft.Web.Panel.AutomationPanelBff Panel
+@inject ChatCraft.Web.Panel.InstagramMediaCatalog MediaCatalog
+@inject NavigationManager Navigation
+@inject ChatCraft.Infrastructure.Meta.MetaApiOptions MetaOptions
+
+<PageTitle>Painel · ChatCraft</PageTitle>
+<main class="container-fluid panel-shell py-4 py-lg-5">
+    <header class="panel-heading mb-4">
+        <div>
+            <div class="eyebrow">CENTRAL DE AUTOMAÇÃO</div>
+            <h1>Automações</h1>
+            <p>Configure comentários, mensagens e o material que será enviado.</p>
+        </div>
+        <a class="btn btn-outline-secondary" href="/integracoes/instagram/oauth/iniciar">@(accounts.Any(x => x.Status == ChatCraft.Domain.Enums.EConnectionStatus.Operational) ? "Reconectar Instagram" : "Conectar Instagram")</a>
+    </header>
+
+    @if (!string.IsNullOrWhiteSpace(message))
+    {
+        <div class="alert @(isError ? "alert-danger" : "alert-success")" role="status">@message</div>
+    }
+    @if (loading)
+    {
+        <div class="panel-loading"><span class="spinner-border spinner-border-sm" aria-hidden="true"></span> Carregando suas automações…</div>
+    }
+    else
+    {
+        <section class="row g-4 align-items-start">
+            <div class="col-xl-7">
+                <div class="panel-card">
+                    <div class="panel-card-heading">
+                        <div><div class="eyebrow">CONFIGURAÇÃO</div><h2>@(form.RuleId is null ? "Nova automação" : "Editar automação")</h2></div>
+                        @if (form.RuleId is not null) { <span class="badge rounded-pill text-bg-light">Revisão @form.ExpectedRevision</span> }
+                    </div>
+                    <EditForm Model="form" OnValidSubmit="SaveAsync">
+                        <DataAnnotationsValidator />
+                        <div class="row g-3">
+                            <div class="col-md-6">
+                                <label class="form-label" for="account-select">Conta profissional</label>
+                                <InputSelect id="account-select" class="form-select" @bind-Value="form.AccountId" @bind-Value:after="AccountChangedAsync" disabled="@(busy || form.RuleId is not null)">
+                                    <option value="@Guid.Empty">Selecione uma conta</option>
+                                    @foreach (var account in accounts) { <option value="@account.Id">@account.MetaAccountId</option> }
+                                </InputSelect>
+                                @if (SelectedAccount is { } selected)
+                                {
+                                    <div class="form-text @(selected.HasUsableCredential ? "text-success" : "text-warning")">@(selected.HasUsableCredential ? "Conectada e pronta" : "Precisa conectar ou reconectar")</div>
+                                }
+                            </div>
+                            <div class="col-md-6"><label class="form-label">Nome da automação</label><InputText class="form-control" @bind-Value="form.Name" maxlength="120" /></div>
+
+                            <div class="col-12">
+                                <label class="form-label">Publicações que acionam a automação</label>
+                                <div class="media-picker">
+                                    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+                                        <div class="form-check"><input id="all-media" class="form-check-input" type="checkbox" checked="@allMedia" @onchange="ToggleAllMedia" disabled="@busy" /><label for="all-media" class="form-check-label">Qualquer publicação</label></div>
+                                        @if (form.AccountId != Guid.Empty) { <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="LoadMediaAsync" disabled="@(busy || catalogLoading)">@(catalogLoading ? "Atualizando…" : "Atualizar catálogo")</button> }
+                                    </div>
+                                    @if (catalogLoading)
+                                    {
+                                        <div class="catalog-state"><span class="spinner-border spinner-border-sm" aria-hidden="true"></span> Consultando posts e reels…</div>
+                                    }
+                                    else if (catalog is { Error: not null })
+                                    {
+                                        <div class="catalog-state text-warning">@catalog.Error @if (catalog.NeedsReconnect) { <a href="/integracoes/instagram/oauth/iniciar">Reconectar conta</a> }</div>
+                                    }
+                                    else if (catalog is { Items.Count: 0 })
+                                    {
+                                        <div class="catalog-state">Nenhuma publicação disponível para esta conta.</div>
+                                    }
+                                    else if (catalog is { Items.Count: > 0 })
+                                    {
+                                        <div class="media-grid">
+                                            @foreach (var media in catalog.Items)
+                                            {
+                                                <label class="media-option @(selectedMediaIds.Contains(media.Id) ? "selected" : "")">
+                                                    <input type="checkbox" checked="@selectedMediaIds.Contains(media.Id)" @onchange="e => SetMediaSelected(media.Id, e.Value is true)" disabled="@(busy || allMedia)" />
+                                                    <span class="media-thumb">
+                                                        @if (!string.IsNullOrWhiteSpace(media.ThumbnailUrl)) { <img src="@media.ThumbnailUrl" alt="Prévia da publicação" loading="lazy" /> }
+                                                        else { <span aria-hidden="true">◎</span> }
+                                                        <span class="media-type">@media.Type</span>
+                                                    </span>
+                                                    <span class="media-copy">
+                                                        <strong>@LocalDate(media.CreatedAtUtc)</strong>
+                                                        <span>@(string.IsNullOrWhiteSpace(media.Caption) ? "Sem legenda" : Truncate(media.Caption, 96))</span>
+                                                    </span>
+                                                </label>
+                                            }
+                                        </div>
+                                        @if (catalog.HasMore) { <div class="form-text mt-3">Mostrando até 75 publicações recentes. Refine a seleção para continuar.</div> }
+                                    }
+                                    @if (allMedia) { <div class="small text-warning mt-2">Esta regra poderá responder a qualquer publicação elegível desta conta.</div> }
+                                </div>
+                            </div>
+
+                            <div class="col-12"><label class="form-label">Palavras-chave</label><InputText class="form-control" @bind-Value="form.Keywords" placeholder="promoção, lançamento" /><div class="form-text">Separe por vírgula. Deixe vazio para aceitar qualquer comentário elegível.</div></div>
+                            <div class="col-12"><label class="form-label">Mensagem inicial enviada após o comentário</label><InputTextArea class="form-control" @bind-Value="form.InitialMessage" rows="2" /><div class="form-text">Depois da DM, a pessoa deve responder <strong>QUERO</strong> ou mencionar claramente a mensagem recebida para iniciar a entrega. Não use só uma saudação como confirmação.</div></div>
+                            <div class="col-md-6"><div class="form-text pt-2">A primeira resposta é recebida como mensagem de texto. Botões de resposta ainda não estão disponíveis nesta integração.</div></div>
+                            <div class="col-md-6">
+                                <div class="form-check mt-md-4"><InputCheckbox id="requires-follow" class="form-check-input" @bind-Value="form.RequiresFollow" disabled="@(!MetaOptions.FollowerLookupValidated)" /><label for="requires-follow" class="form-check-label">Exigir confirmação de seguidor</label></div>
+                                @if (!MetaOptions.FollowerLookupValidated) { <div class="form-text">A consulta de seguidor pela Meta ainda não foi validada. Regras existentes com essa exigência permanecem preservadas.</div> }
+                                @if (form.RequiresFollow) { <InputText class="form-control mt-2" @bind-Value="form.FollowPrompt" placeholder="Texto do pedido" /><div class="form-text">A pessoa responde “já segui” ou “já segui sim”. O material só é liberado após a consulta da Meta confirmar que ela segue o perfil.</div> }
+                            </div>
+                            <div class="col-12"><label class="form-label">Mensagem com o material <span class="text-muted">(use {link})</span></label><InputTextArea class="form-control" @bind-Value="form.DeliveryMessage" rows="2" /></div>
+                            <div class="col-12"><label class="form-label">Destino seguro (HTTPS)</label><InputText class="form-control" @bind-Value="form.DestinationUrl" placeholder="https://…" /></div>
+                            <div class="col-md-8"><label class="form-label">Lembrete opcional</label><InputTextArea class="form-control" @bind-Value="form.ReminderMessage" rows="2" /><div class="form-text">Deixe em branco para desativar.</div></div>
+                            <div class="col-md-4"><label class="form-label">Atraso do lembrete</label><div class="input-group"><InputNumber class="form-control" @bind-Value="form.ReminderDelayMinutes" min="0" max="@ChatCraft.Web.Panel.AutomationEditModel.ReminderDelayMaximumMinutes" /><span class="input-group-text">min</span></div><div class="form-text">Com mensagem preenchida: de 1 a 1439 minutos após o envio do material. A janela da Meta começa na interação elegível; o worker não envia depois que ela termina.</div></div>
+                            <div class="col-12"><ValidationSummary /></div>
+                            <div class="col-12 d-flex flex-wrap gap-2 pt-2">
+                                <button class="btn btn-primary" disabled="@(busy || accounts.Count == 0)">@if (busy) { <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span> } Salvar nova revisão</button>
+                                <button type="button" class="btn btn-light" @onclick="ResetForm" disabled="@busy">Limpar</button>
+                            </div>
+                        </div>
+                    </EditForm>
+                </div>
+            </div>
+
+            <aside class="col-xl-5">
+                <div class="panel-card rules-card">
+                    <div class="panel-card-heading"><div><div class="eyebrow">EM USO</div><h2>Suas automações</h2></div><span class="badge rounded-pill text-bg-light">@rules.Count</span></div>
+                    @if (rules.Count == 0) { <div class="empty-state">As regras que você criar aparecerão aqui.</div> }
+                    else
+                    {
+                        <div class="rule-list">
+                            @foreach (var rule in rules)
+                            {
+                                <article class="rule-item">
+                                    <div class="rule-topline"><strong>@rule.Name</strong><span class="badge rounded-pill @(rule.IsEnabled ? "text-bg-success" : "text-bg-secondary")">@(rule.IsEnabled ? "Ativa" : "Pausada")</span></div>
+                                    <div class="rule-details">Revisão @rule.CurrentRevision · @rule.Current.Keywords.Count palavra(s) · @(rule.Current.MediaIds.Count == 0 ? "qualquer publicação" : $"{rule.Current.MediaIds.Count} publicação(ões)")</div>
+                                    <div class="d-flex gap-2 mt-3">
+                                        <button class="btn btn-sm btn-outline-primary" @onclick="() => Edit(rule)" disabled="@busy">Editar</button>
+                                        <button class="btn btn-sm btn-outline-secondary" @onclick="() => ToggleAsync(rule)" disabled="@busy">@(rule.IsEnabled ? "Pausar" : "Reativar")</button>
+                                    </div>
+                                </article>
+                            }
+                        </div>
+                    }
+                </div>
+                <div class="panel-note mt-3">Cada edição cria uma revisão nova. Entregas já iniciadas continuam usando a versão escolhida quando começaram.</div>
+            </aside>
+        </section>
+    }
+</main>
+
+@code {
+    private List<ChatCraft.Web.Panel.PanelAccount> accounts = [];
+    private List<ChatCraft.Web.Panel.PanelRule> rules = [];
+    private ChatCraft.Web.Panel.AutomationEditModel form = new();
+    private ChatCraft.Web.Panel.MediaCatalogResult? catalog;
+    private readonly HashSet<string> selectedMediaIds = new(StringComparer.Ordinal);
+    private bool allMedia = true;
+    private bool loading = true;
+    private bool catalogLoading;
+    private bool busy;
+    private bool isError;
+    private long catalogGeneration;
+    private string message = "";
+
+    private ChatCraft.Web.Panel.PanelAccount? SelectedAccount => accounts.FirstOrDefault(x => x.Id == form.AccountId);
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        loading = true;
+        try
+        {
+            accounts = (await Panel.GetAccountsAsync()).ToList();
+            rules = (await Panel.GetRulesAsync()).ToList();
+            if (form.AccountId == Guid.Empty && accounts.Count > 0) form.AccountId = accounts[0].Id;
+            if (form.AccountId != Guid.Empty) await LoadMediaAsync();
+        }
+        catch (UnauthorizedAccessException) { Navigation.NavigateTo("/auth/login", forceLoad: true); }
+        catch (Exception ex) { ShowError(ex.Message); }
+        finally { loading = false; }
+    }
+
+    private async Task AccountChangedAsync()
+    {
+        selectedMediaIds.Clear(); allMedia = true; SyncMediaIds(); InvalidateCatalog();
+        if (form.AccountId != Guid.Empty) await LoadMediaAsync(form.AccountId);
+    }
+
+    private async Task LoadMediaAsync()
+        => await LoadMediaAsync(form.AccountId);
+
+    private async Task LoadMediaAsync(Guid accountId)
+    {
+        var generation = ++catalogGeneration;
+        catalog = null;
+        if (accountId == Guid.Empty || form.AccountId != accountId) { catalogLoading = false; return; }
+        catalogLoading = true;
+        try
+        {
+            var result = await MediaCatalog.GetAsync(accountId);
+            if (generation == catalogGeneration && form.AccountId == accountId) catalog = result;
+        }
+        catch (UnauthorizedAccessException) { Navigation.NavigateTo("/auth/login", forceLoad: true); }
+        catch (Exception ex) { if (generation == catalogGeneration && form.AccountId == accountId) catalog = new([], false, false, false, ex.Message); }
+        finally { if (generation == catalogGeneration) catalogLoading = false; }
+    }
+
+    private void InvalidateCatalog()
+    {
+        catalogGeneration++;
+        catalog = null;
+        catalogLoading = false;
+    }
+
+    private void ToggleAllMedia(ChangeEventArgs args)
+    {
+        allMedia = args.Value is true;
+        if (allMedia) selectedMediaIds.Clear();
+        SyncMediaIds();
+    }
+
+    private void SetMediaSelected(string id, bool selected)
+    {
+        allMedia = false;
+        if (selected) selectedMediaIds.Add(id); else selectedMediaIds.Remove(id);
+        SyncMediaIds();
+    }
+
+    private void SyncMediaIds()
+    {
+        form.MediaIds = string.Join(",", selectedMediaIds);
+        form.AnyMedia = allMedia;
+    }
+
+    private async Task SaveAsync()
+    {
+        busy = true; message = "";
+        try
+        {
+            form.MediaIds = allMedia ? "" : string.Join(",", selectedMediaIds);
+            form.AnyMedia = allMedia;
+            await Panel.SaveAsync(form);
+            ShowSuccess("Automação salva como uma nova revisão.");
+            ResetForm();
+            await LoadAsync();
+        }
+        catch (Exception ex) { ShowError(ex.Message); }
+        finally { busy = false; }
+    }
+
+    private async Task ToggleAsync(ChatCraft.Web.Panel.PanelRule rule)
+    {
+        busy = true; message = "";
+        try
+        {
+            await Panel.SetPausedAsync(rule.AccountId, rule.Id, rule.IsEnabled);
+            ShowSuccess(rule.IsEnabled ? "Automação pausada." : "Automação reativada.");
+            rules = (await Panel.GetRulesAsync()).ToList();
+        }
+        catch (Exception ex) { ShowError(ex.Message); }
+        finally { busy = false; }
+    }
+
+    private async Task Edit(ChatCraft.Web.Panel.PanelRule rule)
+    {
+        form = new ChatCraft.Web.Panel.AutomationEditModel
+        {
+            RuleId = rule.Id, ExpectedRevision = rule.CurrentRevision, AccountId = rule.AccountId, Name = rule.Name,
+            Keywords = string.Join(", ", rule.Current.Keywords), MediaIds = string.Join(",", rule.Current.MediaIds),
+            AnyMedia = rule.Current.MediaIds.Count == 0,
+            InitialMessage = rule.Current.InitialMessage, InitialButtonText = rule.Current.InitialButtonText,
+            RequiresFollow = rule.Current.RequiresFollow, FollowPrompt = rule.Current.FollowPrompt,
+            DeliveryMessage = rule.Current.DeliveryMessage, DestinationUrl = rule.Current.DestinationUrl,
+            ReminderMessage = rule.Current.ReminderMessage, ReminderDelayMinutes = rule.Current.ReminderDelayMinutes
+        };
+        selectedMediaIds.Clear();
+        foreach (var id in rule.Current.MediaIds) selectedMediaIds.Add(id);
+        allMedia = selectedMediaIds.Count == 0;
+        form.AnyMedia = allMedia;
+        InvalidateCatalog();
+        await LoadMediaAsync(form.AccountId);
+    }
+
+    private void ResetForm()
+    {
+        form = new() { AccountId = accounts.FirstOrDefault()?.Id ?? Guid.Empty };
+        selectedMediaIds.Clear(); allMedia = true;
+        InvalidateCatalog();
+    }
+
+    private void ShowError(string text) { message = text; isError = true; }
+    private void ShowSuccess(string text) { message = text; isError = false; }
+    private static string Truncate(string value, int length) => value.Length <= length ? value : value[..length] + "…";
+    private static string LocalDate(DateTimeOffset? value)
+    {
+        if (value is null) return "Data indisponível";
+        TimeZoneInfo zone;
+        try { zone = TimeZoneInfo.FindSystemTimeZoneById("America/Sao_Paulo"); }
+        catch (TimeZoneNotFoundException) { zone = TimeZoneInfo.FindSystemTimeZoneById("E. South America Standard Time"); }
+        return TimeZoneInfo.ConvertTime(value.Value, zone).ToString("dd MMM yyyy · HH:mm", System.Globalization.CultureInfo.GetCultureInfo("pt-BR"));
+    }
+}

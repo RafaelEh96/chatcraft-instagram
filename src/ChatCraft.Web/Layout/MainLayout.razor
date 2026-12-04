@@ -1,16 +1,19 @@
-﻿@inherits LayoutComponentBase
-<div class="page">
-    <div class="sidebar">
+@inherits LayoutComponentBase
+
+<div class="chatcraft-app">
+    <header class="app-header">
         <NavMenu />
-    </div>
-
-    <main>
-        <div class="top-row px-4">
-            <a href="https://learn.microsoft.com/aspnet/core/" target="_blank">About</a>
+        <div class="app-header-actions">
+            <a class="header-help" href="/privacidade">Privacidade</a>
+            <AuthorizeView>
+                <Authorized>
+                    <form method="post" action="/auth/logout"><AntiforgeryToken /><button class="btn btn-sm btn-outline-secondary">Sair</button></form>
+                </Authorized>
+                <NotAuthorized><a class="btn btn-sm btn-outline-secondary" href="/auth/login">Entrar</a></NotAuthorized>
+            </AuthorizeView>
         </div>
-
-        <article class="content px-4">
-            @Body
-        </article>
+    </header>
+    <main class="app-content">
+        @Body
     </main>
 </div>

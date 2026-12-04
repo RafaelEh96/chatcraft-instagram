@@ -13,10 +13,15 @@ public class CommentReceived : InboundEvent
     }
 
     public CommentReceived(
+        Guid accountId,
+        string eventKey,
+        DateTimeOffset receivedAtUtc,
+        DateTimeOffset? occurredAtUtc,
+        string payload,
         string commentId,
         string mediaId,
         string? authorIgsId,
-        string text) : base()
+        string text) : base(accountId, eventKey, receivedAtUtc, occurredAtUtc, payload)
     {
         CommentId = commentId;
         MediaId = mediaId;

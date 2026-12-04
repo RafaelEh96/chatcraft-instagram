@@ -13,10 +13,15 @@ public class InteractionReceived : InboundEvent
     }
 
     public InteractionReceived(
+        Guid accountId,
+        string eventKey,
+        DateTimeOffset receivedAtUtc,
+        DateTimeOffset? occurredAtUtc,
+        string payload,
         string senderIdsId,
         string replyPayload,
         string? relatedMessageId,
-        string text) : base()
+        string text) : base(accountId, eventKey, receivedAtUtc, occurredAtUtc, payload)
     {
         SenderIdsId = senderIdsId;
         ReplyPayload = replyPayload;

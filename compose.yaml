@@ -1,0 +1,147 @@
+name: chatcraft
+
+services:
+  db:
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: chatcraft
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in the external env file}
+      CHATCRAFT_RUNTIME_PASSWORD: ${CHATCRAFT_RUNTIME_PASSWORD:?Set CHATCRAFT_RUNTIME_PASSWORD in the external env file}
+      CHATCRAFT_MIGRATOR_PASSWORD: ${CHATCRAFT_MIGRATOR_PASSWORD:?Set CHATCRAFT_MIGRATOR_PASSWORD in the external env file}
+    volumes:
+      - postgres_data:/var/lib/postgresql
+      - ./deploy/postgres-init:/docker-entrypoint-initdb.d:ro
+    networks:
+      - backend
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U chatcraft_runtime -d chatcraft"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    security_opt:
+      - no-new-privileges:true
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: chatcraft-web:local
+    restart: unless-stopped
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ASPNETCORE_URLS: http://+:8080
+      ConnectionStrings__ChatCraft: Host=db;Port=5432;Database=chatcraft;Username=chatcraft_runtime;Password=${CHATCRAFT_RUNTIME_PASSWORD:?Set CHATCRAFT_RUNTIME_PASSWORD in the external env file};Pooling=true;Maximum Pool Size=40
+      Operator__Username: ${OPERATOR_USERNAME:?Set OPERATOR_USERNAME in the external env file}
+      Operator__Password: ${OPERATOR_PASSWORD:?Set OPERATOR_PASSWORD in the external env file}
+      Tracking__PublicBaseUrl: https://${PUBLIC_HOST:?Set PUBLIC_HOST in the external env file}
+      Meta__LoginBaseUrl: ${META_LOGIN_BASE_URL:-https://www.facebook.com}
+      Meta__AppId: ${META_APP_ID:?Set META_APP_ID in the external env file}
+      Meta__ConfigId: ${META_CONFIG_ID:?Set META_CONFIG_ID in the external env file}
+      Meta__RedirectUri: ${META_REDIRECT_URI:?Set META_REDIRECT_URI in the external env file}
+      Meta__GraphApiVersion: ${META_GRAPH_API_VERSION:?Set META_GRAPH_API_VERSION in the external env file}
+      Meta__AppSecret: ${META_APP_SECRET:?Set META_APP_SECRET in the external env file}
+      Meta__WebhookVerifyToken: ${META_WEBHOOK_VERIFY_TOKEN:?Set META_WEBHOOK_VERIFY_TOKEN in the external env file}
+      Meta__FollowerLookupValidated: "${META_FOLLOWER_LOOKUP_VALIDATED:-false}"
+      DataProtection__KeyPath: /var/chatcraft/keys
+      Proxy__TrustedAddress: ${CHATCRAFT_PROXY_IP:-172.30.0.2}
+    volumes:
+      - data_protection_keys:/var/chatcraft/keys
+    networks:
+      - backend
+      - egress
+    depends_on:
+      db:
+        condition: service_healthy
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,noexec,nosuid,nodev
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+  migrate:
+    image: chatcraft-web:local
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: ["--migrate"]
+    restart: "no"
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ConnectionStrings__ChatCraft: Host=db;Port=5432;Database=chatcraft;Username=chatcraft_migrator;Password=${CHATCRAFT_MIGRATOR_PASSWORD:?Set CHATCRAFT_MIGRATOR_PASSWORD in the external env file};Pooling=false
+      DataProtection__KeyPath: /var/chatcraft/keys
+    volumes:
+      - data_protection_keys:/var/chatcraft/keys
+    networks:
+      - backend
+    depends_on:
+      db:
+        condition: service_healthy
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,noexec,nosuid,nodev
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    profiles: ["ops"]
+
+  proxy:
+    image: caddy:2
+    restart: unless-stopped
+    environment:
+      PUBLIC_HOST: ${PUBLIC_HOST:?Set PUBLIC_HOST in the external env file}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      edge: {}
+      backend:
+        ipv4_address: ${CHATCRAFT_PROXY_IP:-172.30.0.2}
+    depends_on:
+      app:
+        condition: service_healthy
+    security_opt:
+      - no-new-privileges:true
+
+  backup:
+    image: postgres:18
+    profiles: ["ops"]
+    environment:
+      PGPASSWORD: ${CHATCRAFT_MIGRATOR_PASSWORD:?Set CHATCRAFT_MIGRATOR_PASSWORD in the external env file}
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - pg_dump --host=db --username=chatcraft_migrator --format=custom --no-owner --no-acl --dbname=chatcraft
+    networks:
+      - backend
+    depends_on:
+      db:
+        condition: service_healthy
+
+networks:
+  edge:
+    driver: bridge
+  backend:
+    driver: bridge
+    internal: true
+    ipam:
+      config:
+        - subnet: ${CHATCRAFT_SUBNET:-172.30.0.0/24}
+          ip_range: ${CHATCRAFT_DYNAMIC_RANGE:-172.30.0.128/25}
+  egress:
+    driver: bridge
+
+volumes:
+  postgres_data:
+  data_protection_keys:
+  caddy_data:
+  caddy_config:

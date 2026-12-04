@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/ChatCraft.Application/ChatCraft.Application.csproj" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/ChatCraft.Domain/ChatCraft.Domain.csproj" />
+    <ProjectReference Include="../../src/ChatCraft.Infrastructure/ChatCraft.Infrastructure.csproj" />
+    <ProjectReference Include="../../src/ChatCraft.Web/ChatCraft.Web.csproj" />
+  </ItemGroup>
+</Project>

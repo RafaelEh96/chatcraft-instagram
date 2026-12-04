@@ -27,12 +27,14 @@ public class InstagramAccountMap : IEntityTypeConfiguration<InstagramAccount>
             .HasColumnType("smallint");
 
         builder.Property(x => x.Version)
-            .IsRequired();
+            .IsRequired()
+            .IsConcurrencyToken();
 
         builder.Property(x => x.ActiveCredentialId)
             .IsRequired(false)
             .HasMaxLength(255);
 
         builder.HasIndex(x => x.MetaAccountId).IsUnique();
+        builder.Navigation(x => x.Credentials).UsePropertyAccessMode(PropertyAccessMode.Field);
     }
 }

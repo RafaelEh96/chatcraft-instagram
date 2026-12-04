@@ -1,11 +1,5 @@
-﻿<Project Sdk="Microsoft.NET.Sdk.Web">
-  <ItemGroup>
-	  <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
-  </ItemGroup>
+<Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
     <ProjectReference Include="..\ChatCraft.Domain\ChatCraft.Domain.csproj" />
-    <ProjectReference Include="..\ChatCraft.Infrastructure\ChatCraft.Infrastructure.csproj" />
-    <ProjectReference Include="..\ChatCraft.Service\ChatCraft.Service.csproj" />
   </ItemGroup>
-
 </Project>

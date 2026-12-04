@@ -12,6 +12,7 @@ public class QueueJob
     public EJobStatus Status { get; private set; }
     public DateTimeOffset DueAtUtc { get; private set; }
     public DateTimeOffset? LeaseUntilUtc { get; private set; }
+    public DateTimeOffset? DispatchStartedAtUtc { get; private set; }
     public long LeaseVersion { get; private set; }
     public int AttemptCount { get; private set; }
     public Guid? InboundEventId { get; set; }
@@ -31,7 +32,7 @@ public class QueueJob
         DateTimeOffset leaseUntilUtc,
         long leaseVersion,
         int attemptCount,
-        Guid inboundEventId)
+        Guid? inboundEventId)
     {
         Id = Guid.CreateVersion7();
         AccountId = accountId;
@@ -45,26 +46,62 @@ public class QueueJob
         InboundEventId = inboundEventId;
     }
 
-    public void BeginSend(long leaseVersion)
+    public bool TryLease(DateTimeOffset nowUtc, TimeSpan leaseDuration)
     {
+        var now = nowUtc.ToUniversalTime();
+        if (Status == EJobStatus.Queued && DueAtUtc > now) return false;
+        if (Status == EJobStatus.InProgress && DispatchStartedAtUtc is not null) return false;
+        if (Status == EJobStatus.InProgress && (LeaseUntilUtc is null || LeaseUntilUtc > now)) return false;
+        if (Status is not (EJobStatus.Queued or EJobStatus.InProgress)) return false;
         Status = EJobStatus.InProgress;
-        LeaseUntilUtc = DateTimeOffset.UtcNow.AddHours(1);
-        LeaseVersion = leaseVersion;
-    }
-
-    public void Reschedule(DateTimeOffset dueAtUtc)
-    {
-        Status = EJobStatus.Queued;
-        DueAtUtc = dueAtUtc;
-        LeaseUntilUtc = DateTimeOffset.MinValue;
+        LeaseUntilUtc = now.Add(leaseDuration);
         LeaseVersion++;
         AttemptCount++;
+        DispatchStartedAtUtc = null;
+        return true;
     }
 
-    public void MarkUncertain()
+    public bool MarkDispatchStarted(long leaseVersion, DateTimeOffset atUtc)
     {
+        if (Status != EJobStatus.InProgress || LeaseVersion != leaseVersion || LeaseUntilUtc <= atUtc.ToUniversalTime()) return false;
+        DispatchStartedAtUtc = atUtc.ToUniversalTime();
+        return true;
+    }
+
+    public bool Complete(long leaseVersion)
+    {
+        if (Status != EJobStatus.InProgress || LeaseVersion != leaseVersion) return false;
+        Status = EJobStatus.Completed;
+        LeaseUntilUtc = null;
+        DispatchStartedAtUtc = null;
+        return true;
+    }
+
+    public bool Reschedule(long leaseVersion, DateTimeOffset dueAtUtc)
+    {
+        if (Status != EJobStatus.InProgress || LeaseVersion != leaseVersion) return false;
+        Status = EJobStatus.Queued;
+        DueAtUtc = dueAtUtc.ToUniversalTime();
+        LeaseUntilUtc = null;
+        DispatchStartedAtUtc = null;
+        return true;
+    }
+
+    public bool MarkUncertain(long leaseVersion)
+    {
+        if (Status != EJobStatus.InProgress || LeaseVersion != leaseVersion) return false;
         Status = EJobStatus.Uncertain;
-        LeaseUntilUtc = DateTimeOffset.MinValue;
-        LeaseVersion++;
+        LeaseUntilUtc = null;
+        DispatchStartedAtUtc = null;
+        return true;
+    }
+
+    public bool Fail(long leaseVersion)
+    {
+        if (Status != EJobStatus.InProgress || LeaseVersion != leaseVersion) return false;
+        Status = EJobStatus.Failed;
+        LeaseUntilUtc = null;
+        DispatchStartedAtUtc = null;
+        return true;
     }
 }

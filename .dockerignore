@@ -1,0 +1,14 @@
+.git
+.github
+.vs
+**/bin/
+**/obj/
+**/TestResults/
+**/node_modules/
+**/.env
+**/*.user
+**/*.suo
+*.tar
+*.dump
+*.sql
+deploy/backups/

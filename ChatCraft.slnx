@@ -7,4 +7,7 @@
     <Project Path="src/ChatCraft.Service/ChatCraft.Service.csproj" />
     <Project Path="src/ChatCraft.Web/ChatCraft.Web.csproj" />
   </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/ChatCraft.Domain.Tests/ChatCraft.Domain.Tests.csproj" />
+  </Folder>
 </Solution>

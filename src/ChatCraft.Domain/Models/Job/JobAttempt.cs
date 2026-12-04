@@ -6,7 +6,7 @@ public class JobAttempt
 {
     public Guid Id { get; set; }
     public Guid JobId { get; set; }
-    public QueueJob QueueJob { get; set; } = new();
+    public QueueJob QueueJob { get; set; } = null!;
     public int Number { get; set; }
     public DateTimeOffset StartedAtUtc { get; set; }
     public DateTimeOffset? FinishedAtUtc { get; set; }
@@ -20,11 +20,12 @@ public class JobAttempt
 
     public JobAttempt(int number,
         DateTimeOffset startedAtUtc,
-        DateTimeOffset finishedAtUtc,
+        DateTimeOffset? finishedAtUtc,
         EAttemptOutcome? outcome,
-        string providerMessageId,
+        string? providerMessageId,
         Guid jobId)
     {
+        Id = Guid.CreateVersion7();
         Number = number;
         StartedAtUtc = startedAtUtc;
         FinishedAtUtc = finishedAtUtc;

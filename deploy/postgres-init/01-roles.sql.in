@@ -1,0 +1,18 @@
+\set ON_ERROR_STOP on
+CREATE ROLE chatcraft_migrator LOGIN PASSWORD :'migrator_password';
+CREATE ROLE chatcraft_runtime LOGIN PASSWORD :'runtime_password';
+
+ALTER DATABASE chatcraft OWNER TO chatcraft_migrator;
+GRANT CONNECT ON DATABASE chatcraft TO chatcraft_runtime;
+\connect chatcraft
+
+ALTER SCHEMA public OWNER TO chatcraft_migrator;
+REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+GRANT USAGE ON SCHEMA public TO chatcraft_runtime;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO chatcraft_runtime;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO chatcraft_runtime;
+
+ALTER DEFAULT PRIVILEGES FOR ROLE chatcraft_migrator IN SCHEMA public
+  GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO chatcraft_runtime;
+ALTER DEFAULT PRIVILEGES FOR ROLE chatcraft_migrator IN SCHEMA public
+  GRANT USAGE, SELECT ON SEQUENCES TO chatcraft_runtime;

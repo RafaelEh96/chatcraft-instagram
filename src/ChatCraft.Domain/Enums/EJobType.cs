@@ -4,5 +4,7 @@ public enum EJobType
 {
     Unknown,
     Comment,
-    Interaction
+    Interaction,
+    Material,
+    Reminder
 }

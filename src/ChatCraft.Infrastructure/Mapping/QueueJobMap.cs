@@ -25,7 +25,8 @@ public class QueueJobMap : IEntityTypeConfiguration<QueueJob>
 
         builder.Property(x => x.Status)
             .IsRequired()
-            .HasColumnType("smallint");
+            .HasColumnType("smallint")
+            .IsConcurrencyToken();
 
         builder.Property(x => x.DueAtUtc)
             .IsRequired();
@@ -33,11 +34,17 @@ public class QueueJobMap : IEntityTypeConfiguration<QueueJob>
         builder.Property(x => x.LeaseUntilUtc)
             .IsRequired(false);
 
+        builder.Property(x => x.DispatchStartedAtUtc).IsRequired(false);
+
         builder.Property(x => x.LeaseVersion)
-            .IsRequired();
+            .IsRequired()
+            .IsConcurrencyToken();
 
         builder.Property(x => x.AttemptCount)
             .IsRequired();
+
+        builder.HasIndex(x => new { x.AccountId, x.ActionKey }).IsUnique();
+        builder.HasIndex(x => new { x.Status, x.DueAtUtc });
 
         builder.HasOne<InstagramAccount>()
             .WithMany()

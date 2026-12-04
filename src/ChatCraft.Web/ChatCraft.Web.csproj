@@ -1,17 +1,6 @@
-<Project Sdk="Microsoft.NET.Sdk.BlazorWebAssembly">
-
-  <PropertyGroup>
-    <OverrideHtmlAssetPlaceholders>true</OverrideHtmlAssetPlaceholders>
-    <StaticWebAssetSpaFallbackEnabled>true</StaticWebAssetSpaFallbackEnabled>
-  </PropertyGroup>
-
+<Project Sdk="Microsoft.NET.Sdk.Web">
   <ItemGroup>
-    <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly" />
-    <PackageReference Include="Microsoft.AspNetCore.Components.Gateway" />
+    <ProjectReference Include="..\ChatCraft.Application\ChatCraft.Application.csproj" />
+    <ProjectReference Include="..\ChatCraft.Infrastructure\ChatCraft.Infrastructure.csproj" />
   </ItemGroup>
-
-  <ItemGroup>
-    <ProjectReference Include="..\ChatCraft.Domain\ChatCraft.Domain.csproj" />
-  </ItemGroup>
-
 </Project>
