@@ -9,11 +9,13 @@ using ChatCraft.Domain.Models.Automation;
 using ChatCraft.Domain.Models.Delivery;
 using ChatCraft.Infrastructure.Context;
 using ChatCraft.Infrastructure.Meta;
-using ChatCraft.Web;
+using ChatCraft.Application;
+using ChatCraft.Workers;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 using Npgsql;
 using Xunit;
 
@@ -27,20 +29,40 @@ public sealed class PostgresWebhookFlowTests
         var connectionString = Environment.GetEnvironmentVariable("CHATCRAFT_FLOW_TEST_DB")!;
         var meta = new FakeMetaClient();
         await MigrateAsync(connectionString);
-        await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+        var keyRing = Directory.CreateTempSubdirectory("chatcraft-flow-");
+        try
         {
-            builder.UseSetting("ConnectionStrings:ChatCraft", connectionString);
-            builder.UseSetting("Worker:Enabled", "true");
-            builder.UseSetting("Worker:PollMilliseconds", "100");
-            builder.UseSetting("Worker:LeaseSeconds", "10");
-            builder.UseSetting("Meta:AppSecret", "flow-test-secret");
-            builder.UseSetting("Meta:GraphApiVersion", "v24.0");
-            builder.UseSetting("Tracking:PublicBaseUrl", "https://chatcraft.test");
-            builder.ConfigureServices(services =>
-            {
-                services.RemoveAll<IMetaInstagramClient>();
-                services.AddSingleton<IMetaInstagramClient>(meta);
-            });
+            await RunFlowAsync(connectionString, meta, keyRing.FullName);
+        }
+        finally
+        {
+            keyRing.Delete(recursive: true);
+        }
+    }
+
+    private static async Task RunFlowAsync(string connectionString, FakeMetaClient meta, string keyPath)
+    {
+        var settings = new Dictionary<string, string>
+        {
+            ["ConnectionStrings:ChatCraft"] = connectionString,
+            ["DataProtection:KeyPath"] = keyPath,
+            ["Meta:AppSecret"] = "flow-test-secret",
+            ["Meta:GraphApiVersion"] = "v24.0",
+            ["Tracking:PublicBaseUrl"] = "https://chatcraft.test",
+            ["Worker:Enabled"] = "true",
+            ["Worker:PollMilliseconds"] = "200",
+            ["Worker:LeaseSeconds"] = "10"
+        };
+        void ReplaceMeta(IServiceCollection services)
+        {
+            services.RemoveAll<IMetaInstagramClient>();
+            services.AddSingleton<IMetaInstagramClient>(meta);
+        }
+
+        await using var factory = new WebApplicationFactory<ApiProgram>().WithWebHostBuilder(builder =>
+        {
+            foreach (var (key, value) in settings) builder.UseSetting(key, value);
+            builder.ConfigureServices(ReplaceMeta);
         });
         using var client = factory.CreateClient(new WebApplicationFactoryClientOptions
         { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
@@ -82,6 +104,25 @@ public sealed class PostgresWebhookFlowTests
         var duplicate = await SendWebhook(client, commentBytes, commentSignature);
         Assert.Equal(HttpStatusCode.OK, first.StatusCode);
         Assert.Equal(HttpStatusCode.OK, duplicate.StatusCode);
+        Assert.Equal(0, meta.PrivateReplyCount);
+
+        var workerBuilder = WorkerProgram.CreateBuilder(settings.Select(pair => $"--{pair.Key}={pair.Value}").ToArray());
+        ReplaceMeta(workerBuilder.Services);
+        using var worker = workerBuilder.Build();
+        await worker.StartAsync();
+        try
+        {
+            await VerifyDeliveryAsync(factory, client, meta, accountId, ruleId, metaAccountId);
+        }
+        finally
+        {
+            await worker.StopAsync(TimeSpan.FromSeconds(10));
+        }
+    }
+
+    private static async Task VerifyDeliveryAsync(WebApplicationFactory<ApiProgram> factory, HttpClient client,
+        FakeMetaClient meta, Guid accountId, Guid ruleId, string metaAccountId)
+    {
         await meta.PrivateReplySent.Task.WaitAsync(TimeSpan.FromSeconds(10));
 
         await WaitUntilAsync(async () =>
@@ -204,7 +245,7 @@ public sealed class PostgresWebhookFlowTests
         await db.Database.ExecuteSqlRawAsync("TRUNCATE TABLE job_attempts, link_opens, tracked_links, deliveries, contacts, automation_revisions, automation_rules, queue_jobs, inbox_events, oauth_states, instagram_credentials, instagram_accounts CASCADE");
     }
 
-    private static async Task<string> GetMetaAccountId(WebApplicationFactory<Program> factory, Guid accountId)
+    private static async Task<string> GetMetaAccountId(WebApplicationFactory<ApiProgram> factory, Guid accountId)
     {
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<ChatCraftContext>();

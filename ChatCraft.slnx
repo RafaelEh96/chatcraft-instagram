@@ -1,5 +1,7 @@
 <Solution>
   <Folder Name="/src/">
+    <Project Path="src/ChatCraft.Contracts/ChatCraft.Contracts.csproj" />
+    <Project Path="src/ChatCraft.Workers/ChatCraft.Workers.csproj" />
     <Project Path="src/ChatCraft.Application/ChatCraft.Application.csproj" />
     <Project Path="src/ChatCraft.Domain/ChatCraft.Domain.csproj" />
     <Project Path="src/ChatCraft.Infrastructure/ChatCraft.Infrastructure.csproj" />

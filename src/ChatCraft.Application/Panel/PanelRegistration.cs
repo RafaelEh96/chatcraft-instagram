@@ -1,11 +1,10 @@
 using ChatCraft.Infrastructure.Meta;
+using ChatCraft.Contracts.Panel;
 using ChatCraft.Repository.Panel;
 using ChatCraft.Service.Panel;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace ChatCraft.Application.Panel;
-
-public sealed record PanelFeatures(bool FollowerLookupValidated);
 
 public static class PanelRegistration
 {

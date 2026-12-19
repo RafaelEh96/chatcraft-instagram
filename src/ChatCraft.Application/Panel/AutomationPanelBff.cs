@@ -1,3 +1,4 @@
+using ChatCraft.Contracts.Panel;
 using ChatCraft.Domain.Enums;
 using ChatCraft.Service.Panel;
 using Microsoft.Extensions.DependencyInjection;
@@ -54,8 +55,6 @@ public sealed class AutomationPanelBff(IOperatorSession session, IServiceScopeFa
             throw new UnauthorizedAccessException("Sua sessão expirou. Entre novamente.");
     }
 
-    // O circuito Blazor pode durar horas e executar operações simultâneas.
-    // Cada chamada recebe um escopo próprio, depois de validar a sessão do circuito.
     private async Task<T> ExecuteAsync<T>(Func<AutomationService, Task<T>> operation)
     {
         await RequireOperatorAsync();

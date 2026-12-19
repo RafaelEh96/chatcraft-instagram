@@ -24,11 +24,12 @@ services:
     security_opt:
       - no-new-privileges:true
 
-  app:
+  api:
     build:
       context: .
-      dockerfile: Dockerfile
-    image: chatcraft-web:local
+      target: api
+      args: { PROJECT: Application }
+    image: chatcraft-api:local
     restart: unless-stopped
     environment:
       ASPNETCORE_ENVIRONMENT: Production
@@ -36,7 +37,6 @@ services:
       ConnectionStrings__ChatCraft: Host=db;Port=5432;Database=chatcraft;Username=chatcraft_runtime;Password=${CHATCRAFT_RUNTIME_PASSWORD:?Set CHATCRAFT_RUNTIME_PASSWORD in the external env file};Pooling=true;Maximum Pool Size=40
       Operator__Username: ${OPERATOR_USERNAME:?Set OPERATOR_USERNAME in the external env file}
       Operator__Password: ${OPERATOR_PASSWORD:?Set OPERATOR_PASSWORD in the external env file}
-      Tracking__PublicBaseUrl: https://${PUBLIC_HOST:?Set PUBLIC_HOST in the external env file}
       Meta__LoginBaseUrl: ${META_LOGIN_BASE_URL:-https://www.facebook.com}
       Meta__AppId: ${META_APP_ID:?Set META_APP_ID in the external env file}
       Meta__ConfigId: ${META_CONFIG_ID:?Set META_CONFIG_ID in the external env file}
@@ -47,6 +47,36 @@ services:
       Meta__FollowerLookupValidated: "${META_FOLLOWER_LOOKUP_VALIDATED:-false}"
       DataProtection__KeyPath: /var/chatcraft/keys
       Proxy__TrustedAddress: ${CHATCRAFT_PROXY_IP:-172.30.0.2}
+    volumes:
+      - data_protection_keys:/var/chatcraft/keys
+    networks:
+      - frontend
+      - backend
+      - egress
+    depends_on:
+      db:
+        condition: service_healthy
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,noexec,nosuid,nodev
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+  workers:
+    build:
+      context: .
+      target: workers
+      args: { PROJECT: Workers }
+    image: chatcraft-workers:local
+    restart: unless-stopped
+    environment:
+      ConnectionStrings__ChatCraft: Host=db;Port=5432;Database=chatcraft;Username=chatcraft_runtime;Password=${CHATCRAFT_RUNTIME_PASSWORD:?Set CHATCRAFT_RUNTIME_PASSWORD in the external env file};Pooling=true;Maximum Pool Size=40
+      Tracking__PublicBaseUrl: https://${PUBLIC_HOST:?Set PUBLIC_HOST in the external env file}
+      Meta__GraphApiVersion: ${META_GRAPH_API_VERSION:?Set META_GRAPH_API_VERSION in the external env file}
+      Meta__FollowerLookupValidated: "${META_FOLLOWER_LOOKUP_VALIDATED:-false}"
+      DataProtection__KeyPath: /var/chatcraft/keys
     volumes:
       - data_protection_keys:/var/chatcraft/keys
     networks:
@@ -63,11 +93,36 @@ services:
     cap_drop:
       - ALL
 
-  migrate:
-    image: chatcraft-web:local
+  web:
     build:
       context: .
-      dockerfile: Dockerfile
+      target: web
+      args: { PROJECT: Web }
+    image: chatcraft-web:local
+    restart: unless-stopped
+    environment:
+      Api__BaseUrl: http://api:8080/
+      Proxy__TrustedAddress: ${CHATCRAFT_PROXY_IP:-172.30.0.2}
+    networks: [frontend]
+    volumes:
+      - web_keys:/var/chatcraft/keys
+    depends_on:
+      api:
+        condition: service_healthy
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,noexec,nosuid,nodev
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+  migrate:
+    image: chatcraft-api:local
+    build:
+      context: .
+      target: api
+      args: { PROJECT: Application }
     command: ["--migrate"]
     restart: "no"
     environment:
@@ -105,10 +160,10 @@ services:
       - caddy_config:/config
     networks:
       edge: {}
-      backend:
+      frontend:
         ipv4_address: ${CHATCRAFT_PROXY_IP:-172.30.0.2}
     depends_on:
-      app:
+      web:
         condition: service_healthy
     security_opt:
       - no-new-privileges:true
@@ -133,6 +188,9 @@ networks:
   backend:
     driver: bridge
     internal: true
+  frontend:
+    driver: bridge
+    internal: true
     ipam:
       config:
         - subnet: ${CHATCRAFT_SUBNET:-172.30.0.0/24}
@@ -143,5 +201,6 @@ networks:
 volumes:
   postgres_data:
   data_protection_keys:
+  web_keys:
   caddy_data:
   caddy_config:

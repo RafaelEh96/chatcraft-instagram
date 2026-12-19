@@ -4,7 +4,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
-namespace ChatCraft.Application;
+namespace ChatCraft.Workers;
 
 public sealed class DeliveryProcessing(DeliveryService service, IOptions<WorkerOptions> options)
 {
@@ -21,6 +21,9 @@ public static class DeliveryProcessingRegistration
         services.AddScoped<IJobStore, PostgresJobStore>();
         services.AddScoped<IDeliveryRepository, DeliveryRepository>();
         services.AddScoped<DeliveryService>();
-        return services.AddScoped<DeliveryProcessing>();
+        services.AddScoped<DeliveryProcessing>();
+        if (configuration.GetValue("Worker:Enabled", true))
+            services.AddHostedService<DeliveryQueueWorker>();
+        return services;
     }
 }

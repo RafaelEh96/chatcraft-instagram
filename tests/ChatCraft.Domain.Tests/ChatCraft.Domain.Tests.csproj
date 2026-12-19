@@ -16,5 +16,6 @@
     <ProjectReference Include="../../src/ChatCraft.Domain/ChatCraft.Domain.csproj" />
     <ProjectReference Include="../../src/ChatCraft.Infrastructure/ChatCraft.Infrastructure.csproj" />
     <ProjectReference Include="../../src/ChatCraft.Web/ChatCraft.Web.csproj" />
+    <ProjectReference Include="../../src/ChatCraft.Workers/ChatCraft.Workers.csproj" />
   </ItemGroup>
 </Project>

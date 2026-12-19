@@ -1,5 +1,6 @@
 using System.Reflection;
 using ChatCraft.Application.Panel;
+using ChatCraft.Workers;
 using ChatCraft.Service;
 using Xunit;
 
@@ -8,14 +9,24 @@ namespace ChatCraft.Domain.Tests;
 public sealed class ArchitectureTests
 {
     [Fact]
-    public void WebUsesOnlyTheApplicationApi()
+    public void WebUsesOnlyContracts()
     {
-        var dependencies = References(typeof(Program).Assembly);
-        Assert.Equal(["ChatCraft.Application"], dependencies.Where(name => name.StartsWith("ChatCraft.", StringComparison.Ordinal)));
+        var dependencies = References(typeof(ChatCraft.Web.WebProgram).Assembly);
+        Assert.Equal(["ChatCraft.Contracts"], dependencies.Where(name => name.StartsWith("ChatCraft.", StringComparison.Ordinal)));
     }
 
     [Theory]
-    [InlineData(typeof(Program))]
+    [InlineData(typeof(WorkerProgram))]
+    [InlineData(typeof(ChatCraft.Application.ApiProgram))]
+    public void BackendHostsDoNotDependOnEachOtherOrTheFront(Type marker)
+    {
+        Assert.DoesNotContain(References(marker.Assembly),
+            name => name is "ChatCraft.Web" or "ChatCraft.Application" or "ChatCraft.Workers");
+    }
+
+    [Theory]
+    [InlineData(typeof(WorkerProgram))]
+    [InlineData(typeof(ChatCraft.Web.WebProgram))]
     [InlineData(typeof(AutomationPanelBff))]
     [InlineData(typeof(DeliveryService))]
     public void PersistenceLibrariesStayOutsidePresentationAndBusinessLogic(Type marker)

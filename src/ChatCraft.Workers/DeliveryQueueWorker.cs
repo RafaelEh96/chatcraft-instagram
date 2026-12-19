@@ -1,9 +1,12 @@
-using ChatCraft.Application;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
-namespace ChatCraft.Web.Workers;
+namespace ChatCraft.Workers;
 
 public sealed partial class DeliveryQueueWorker(IServiceScopeFactory scopeFactory,
-    Microsoft.Extensions.Options.IOptions<WorkerOptions> options, ILogger<DeliveryQueueWorker> logger) : BackgroundService
+    IOptions<WorkerOptions> options, ILogger<DeliveryQueueWorker> logger) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {

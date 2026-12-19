@@ -1,7 +1,7 @@
 @page "/painel"
 @attribute [Authorize]
-@using ChatCraft.Application.Panel
-@inject AutomationPanelBff Panel
+@using ChatCraft.Contracts.Panel
+@inject ChatCraft.Web.Panel.PanelClient Panel
 @inject NavigationManager Navigation
 
 <PageTitle>Painel · ChatCraft</PageTitle>
@@ -96,8 +96,8 @@
                             <div class="col-12"><label class="form-label">Mensagem inicial enviada após o comentário</label><InputTextArea class="form-control" @bind-Value="form.InitialMessage" rows="2" /><div class="form-text">Depois da DM, a pessoa deve responder <strong>QUERO</strong> ou mencionar claramente a mensagem recebida para iniciar a entrega. Não use só uma saudação como confirmação.</div></div>
                             <div class="col-md-6"><div class="form-text pt-2">A primeira resposta é recebida como mensagem de texto. Botões de resposta ainda não estão disponíveis nesta integração.</div></div>
                             <div class="col-md-6">
-                                <div class="form-check mt-md-4"><InputCheckbox id="requires-follow" class="form-check-input" @bind-Value="form.RequiresFollow" disabled="@(!Panel.FollowerLookupValidated)" /><label for="requires-follow" class="form-check-label">Exigir confirmação de seguidor</label></div>
-                                @if (!Panel.FollowerLookupValidated) { <div class="form-text">A consulta de seguidor pela Meta ainda não foi validada. Regras existentes com essa exigência permanecem preservadas.</div> }
+                                <div class="form-check mt-md-4"><InputCheckbox id="requires-follow" class="form-check-input" @bind-Value="form.RequiresFollow" disabled="@(!features.FollowerLookupValidated)" /><label for="requires-follow" class="form-check-label">Exigir confirmação de seguidor</label></div>
+                                @if (!features.FollowerLookupValidated) { <div class="form-text">A consulta de seguidor pela Meta ainda não foi validada. Regras existentes com essa exigência permanecem preservadas.</div> }
                                 @if (form.RequiresFollow) { <InputText class="form-control mt-2" @bind-Value="form.FollowPrompt" placeholder="Texto do pedido" /><div class="form-text">A pessoa responde “já segui” ou “já segui sim”. O material só é liberado após a consulta da Meta confirmar que ela segue o perfil.</div> }
                             </div>
                             <div class="col-12"><label class="form-label">Mensagem com o material <span class="text-muted">(use {link})</span></label><InputTextArea class="form-control" @bind-Value="form.DeliveryMessage" rows="2" /></div>
@@ -142,6 +142,7 @@
 </main>
 
 @code {
+    private PanelFeatures features = new(false);
     private List<PanelAccount> accounts = [];
     private List<PanelRule> rules = [];
     private AutomationEditModel form = new();
@@ -164,6 +165,7 @@
         loading = true;
         try
         {
+            features = await Panel.GetFeaturesAsync();
             accounts = (await Panel.GetAccountsAsync()).ToList();
             rules = (await Panel.GetRulesAsync()).ToList();
             if (form.AccountId == Guid.Empty && accounts.Count > 0) form.AccountId = accounts[0].Id;
@@ -238,6 +240,7 @@
             ResetForm();
             await LoadAsync();
         }
+        catch (UnauthorizedAccessException) { Navigation.NavigateTo("/auth/login", forceLoad: true); }
         catch (Exception ex) { ShowError(ex.Message); }
         finally { busy = false; }
     }
@@ -251,6 +254,7 @@
             ShowSuccess(rule.IsEnabled ? "Automação pausada." : "Automação reativada.");
             rules = (await Panel.GetRulesAsync()).ToList();
         }
+        catch (UnauthorizedAccessException) { Navigation.NavigateTo("/auth/login", forceLoad: true); }
         catch (Exception ex) { ShowError(ex.Message); }
         finally { busy = false; }
     }

@@ -1,4 +1,7 @@
 using System.Net;
+using System.Net.Http.Json;
+using ChatCraft.Contracts.Panel;
+using ChatCraft.Web;
 using System.Text.RegularExpressions;
 using ChatCraft.Domain.Enums;
 using ChatCraft.Infrastructure.Context;
@@ -18,10 +21,9 @@ public sealed class InstagramConnectionTests
     public async Task AuthenticatedPanelConnectsOnceAndKeepsPreviousCredentialOnFailedSubscription()
     {
         var graph = new GraphStub();
-        await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+        await using var factory = new WebApplicationFactory<ChatCraft.Application.ApiProgram>().WithWebHostBuilder(builder =>
         {
             builder.UseSetting("ConnectionStrings:ChatCraft", Environment.GetEnvironmentVariable("CHATCRAFT_FLOW_TEST_DB")!);
-            builder.UseSetting("Worker:Enabled", "false");
             builder.UseSetting("Operator:Username", "operator");
             builder.UseSetting("Operator:Password", "local-test-password");
             builder.UseSetting("Meta:GraphApiVersion", "v24.0");
@@ -29,6 +31,8 @@ public sealed class InstagramConnectionTests
             builder.UseSetting("Meta:AppSecret", "test-secret");
             builder.UseSetting("Meta:ConfigId", "test-config");
             builder.UseSetting("Meta:RedirectUri", "https://localhost/integracoes/instagram/oauth/callback");
+            builder.ConfigureServices(services => services.AddHttpClient("chatcraft-graph")
+                .ConfigurePrimaryHttpMessageHandler(() => graph));
             builder.ConfigureServices(services => services.AddSingleton<IMetaInstagramClient>(provider =>
                 new MetaInstagramClient(new HttpClient(graph) { BaseAddress = new Uri("https://graph.test/") },
                     provider.GetRequiredService<MetaApiOptions>())));
@@ -47,8 +51,11 @@ public sealed class InstagramConnectionTests
         {
             ["username"] = "operator", ["password"] = "local-test-password", ["__RequestVerificationToken"] = token
         });
-        Assert.Equal(HttpStatusCode.Redirect, (await client.PostAsync("/auth/login", form)).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/painel")).StatusCode);
+        using var signedIn = await client.PostAsync("/auth/login", form);
+        Assert.Equal(HttpStatusCode.Redirect, signedIn.StatusCode);
+        var session = signedIn.Headers.GetValues("Set-Cookie")
+            .Single(value => value.StartsWith("chatcraft.session=", StringComparison.Ordinal)).Split(';')[0];
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/painel")).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/metrics")).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/health/ready")).StatusCode);
 
@@ -76,11 +83,51 @@ public sealed class InstagramConnectionTests
             Assert.Equal(connected.ActiveCredentialId, account.ActiveCredentialId);
             Assert.Single(account.Credentials, x => x.Status == ECredentialStatus.Active);
             Assert.Single(account.Credentials, x => x.Status == ECredentialStatus.Inactive);
+            await VerifyWebAsync(factory, client, session, connected.Id);
         }
         finally
         {
             await db.InstagramAccounts.Where(x => x.MetaAccountId == graph.Account).ExecuteDeleteAsync();
         }
+    }
+
+    private static async Task VerifyWebAsync(WebApplicationFactory<ChatCraft.Application.ApiProgram> api,
+        HttpClient client, string session, Guid accountId)
+    {
+        await using var web = new WebApplicationFactory<WebProgram>().WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("Api:BaseUrl", "https://localhost/");
+            builder.ConfigureServices(services => services.AddHttpClient("api")
+                .ConfigurePrimaryHttpMessageHandler(() => api.Server.CreateHandler()));
+        });
+        using var browser = web.CreateClient(new WebApplicationFactoryClientOptions
+            { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
+        Assert.Equal(HttpStatusCode.Redirect, (await browser.GetAsync("/painel")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await browser.GetAsync("/api/panel/rules")).StatusCode);
+        using var anonymous = api.CreateClient(new WebApplicationFactoryClientOptions
+            { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync("/api/panel/accounts")).StatusCode);
+        var model = new AutomationEditModel { AccountId = accountId, Name = "HTTP automation" };
+        const string path = "/api/panel/rules";
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsJsonAsync(path, model)).StatusCode);
+        client.DefaultRequestHeaders.Add("X-ChatCraft", "1");
+        using var saved = await client.PostAsJsonAsync(path, model);
+        saved.EnsureSuccessStatusCode();
+        var id = await saved.Content.ReadFromJsonAsync<Guid>();
+        using var paused = await client.PostAsJsonAsync(path + "/pause", new PauseRuleRequest(accountId, id, true));
+        Assert.Equal(HttpStatusCode.NoContent, paused.StatusCode);
+        var rules = await client.GetFromJsonAsync<PanelRule[]>(path);
+        Assert.False(Assert.Single(rules!, x => x.Id == id).IsEnabled);
+
+        browser.DefaultRequestHeaders.Add("Cookie", session);
+        var html = await browser.GetStringAsync("/painel");
+        Assert.Contains("HTTP automation", html);
+        Assert.DoesNotContain(session.Split('=')[1], html);
+        var csrf = Regex.Match(html, "name=\\\"__RequestVerificationToken\\\"[^>]*value=\\\"([^\\\"]+)").Groups[1].Value;
+        Assert.NotEmpty(csrf);
+        using var logout = new FormUrlEncodedContent(new Dictionary<string, string> { ["__RequestVerificationToken"] = csrf });
+        Assert.Equal(HttpStatusCode.Redirect, (await browser.PostAsync("/auth/logout", logout)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync(path)).StatusCode);
     }
 
     private sealed class GraphStub : HttpMessageHandler
@@ -94,6 +141,7 @@ public sealed class InstagramConnectionTests
             {
                 "/oauth/access_token" => """{"access_token":"fake-token"}""",
                 "/me" => """{"client_business_id":"business"}""",
+                var path when path.EndsWith("/media", StringComparison.Ordinal) => """{"data":[]}""",
                 "/me/assigned_instagram_accounts" => $$"""{"data":[{"id":"{{Account}}","username":"test"}]}""",
                 var path when path == $"/{Account}/subscribed_apps" =>
                     RefuseSubscription ? """{"success":false}""" : """{"success":true}""",

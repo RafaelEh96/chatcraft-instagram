@@ -1,21 +1,40 @@
 # ChatCraft — operação do MVP
 
-Este repositório contém o monólito ASP.NET Core e os arquivos para executá-lo com PostgreSQL em Docker Compose. O Compose publica somente o Caddy nas portas 80/443. O painel e os endpoints OAuth/webhook passam por HTTPS; PostgreSQL, endpoints de saúde e a rede entre serviços não são publicados.
+Este repositório contém três processos .NET independentes e os arquivos para executá-lo com PostgreSQL em Docker Compose. O Compose publica somente o Caddy nas portas 80/443. O painel e os endpoints OAuth/webhook passam por HTTPS; PostgreSQL, endpoints de saúde e a rede entre serviços não são publicados.
 
 ## Camadas da aplicação
 
-O Blazor Server e os endpoints HTTP compartilham o mesmo processo. O painel usa a API tipada de `ChatCraft.Application` por injeção de dependência. Cada operação valida a sessão do operador e abre seu próprio escopo, para que chamadas simultâneas do circuito não compartilhem um contexto de banco.
+O Blazor Server usa `HttpClient` para chamar a API na rede privada. A API valida o cookie do operador em cada chamada. O Web não recebe conexão PostgreSQL, segredos da Meta ou as chaves usadas pela API para proteger credenciais. A API e os workers compartilham o banco e o chaveiro de credenciais. A fila persistente permite pausar os workers sem perder eventos recebidos.
 
 | Projeto | Responsabilidade |
 | --- | --- |
-| Web | Hospedar Blazor, autenticação por cookie e ciclo de execução do worker. |
-| Application | Expor os contratos do painel, adaptar HTTP e iniciar o processamento de um job por escopo. |
+| Web | Renderizar o Blazor Server, consultar a sessão e consumir a API por HTTP. |
+| Contracts | Definir as mensagens JSON em comum entre o painel e a API. |
+| Application | Hospedar a API HTTP, autenticação, painel, OAuth, webhook, rastreamento e endpoints operacionais. |
+| Workers | Reservar jobs e executar o processamento em segundo plano em um processo independente. |
 | Service | Coordenar regras de automação, OAuth, ingestão, entrega, janelas de envio e rastreamento. |
 | Domain | Manter entidades, estados e invariantes independentes da persistência. |
 | Repository | Implementar consultas, gravações, transações e bloqueios do PostgreSQL. |
 | Infrastructure | Configurar o contexto EF Core, mapeamentos, migrações, clientes da Meta e proteção de credenciais. |
 
 A fila usa `FOR UPDATE SKIP LOCKED` para reservar jobs concorrentes. A abertura de links e a decisão de enviar um lembrete disputam o bloqueio da mesma entrega. Essas consultas ficam parametrizadas em Repository. Os testes de arquitetura verificam as dependências compiladas da Web e impedem referências diretas ao EF Core e ao Npgsql nas camadas superiores.
+
+## Execução local sem Docker Compose
+
+Use .NET 11, certificado HTTPS local confiável e PostgreSQL. Configure `ConnectionStrings__ChatCraft` e o mesmo diretório persistente `DataProtection__KeyPath` nos processos da API e dos workers. Na API, configure `Operator__Username`, `Operator__Password` e as opções `Meta__*` do Compose. Nos workers, configure `Tracking__PublicBaseUrl`, `Meta__GraphApiVersion` e a mesma opção de consulta de seguidor. O Web usa apenas `Api__BaseUrl`, cujo padrão local é `https://localhost:7117/`.
+
+Rode a migração uma vez com o usuário de migração. Depois abra um terminal para cada processo usando as credenciais de execução apropriadas.
+
+```sh
+dotnet run --project src/ChatCraft.Application -- --migrate
+dotnet run --project src/ChatCraft.Application
+dotnet run --project src/ChatCraft.Workers
+dotnet run --project src/ChatCraft.Web
+```
+
+Acesse [o painel local](https://localhost:7116/painel). O perfil de desenvolvimento encaminha o navegador à porta 7117 para login e OAuth. Use `localhost` nos dois endereços para manter o cookie no mesmo host. Para testar a integração real, as URLs da Meta precisam ser públicas e HTTPS.
+
+A API interna expõe `GET /api/session` e, sob `/api/panel`, as consultas `GET /features`, `GET /accounts`, `GET /rules`, `GET /media/{accountId}` e as operações `POST /rules` e `POST /rules/pause`. As gravações usam JSON e o cabeçalho `X-ChatCraft: 1`. O logout do Web valida o token antifalsificação antes de revogar a sessão em `POST /api/session/logout`. As sessões ficam na memória da API. Use uma instância da API e refaça o login após reiniciá-la.
 
 ## Requisitos
 
@@ -36,25 +55,27 @@ Execute no diretório do projeto. No Linux, use `--env-file /etc/chatcraft/chatc
 
 ```powershell
 docker compose --env-file C:/caminho/privado/chatcraft.env pull db proxy
-docker compose --env-file C:/caminho/privado/chatcraft.env build app migrate
+docker compose --env-file C:/caminho/privado/chatcraft.env build api web workers
 docker compose --env-file C:/caminho/privado/chatcraft.env up -d --wait db
 docker compose --env-file C:/caminho/privado/chatcraft.env --profile ops run --rm migrate
-docker compose --env-file C:/caminho/privado/chatcraft.env up -d app proxy
+docker compose --env-file C:/caminho/privado/chatcraft.env up -d api web workers proxy
 docker compose --env-file C:/caminho/privado/chatcraft.env ps
-docker compose --env-file C:/caminho/privado/chatcraft.env logs --tail 100 app proxy
+docker compose --env-file C:/caminho/privado/chatcraft.env logs --tail 100 api web workers proxy
 ```
 
-Linux usa os mesmos comandos e argumentos, trocando o caminho do arquivo de ambiente, por exemplo `/etc/chatcraft/chatcraft.env`. O serviço `migrate` roda a mesma imagem do app como processo único com `--migrate` e a conexão do papel migrator; espere seu código de saída zero antes de atualizar/iniciar o app. Não execute múltiplos migrators simultaneamente. Reinícios normais não fazem migração automática. Para atualização, construa/baixe a imagem nova, tire o backup descrito abaixo, execute `migrate`, e só então recrie `app` (`docker compose ... up -d --no-deps app proxy`). Mantenha a imagem anterior até verificar saúde e logs.
+No Linux, ajuste o caminho do arquivo de ambiente. O serviço `migrate` usa a imagem da API com `--migrate`. Aguarde a migração terminar com sucesso antes de iniciar os três processos. Reinícios normais não fazem migração automática.
+
+**Atualização da versão monolítica** — Faça o backup e, ainda com o Compose antigo, execute `docker compose --env-file /etc/chatcraft/chatcraft.env stop app proxy` e `docker compose --env-file /etc/chatcraft/chatcraft.env rm -f app proxy`. Isso encerra o worker embutido e libera a rede antiga. Na versão nova, mantenha o mesmo projeto e os volumes de banco e de chaves. Como a sub-rede fixa passa para a rede do front, recrie as redes com `docker compose --env-file /etc/chatcraft/chatcraft.env down` sem `-v` durante a janela de manutenção, antes de seguir a sequência acima. Mantenha as imagens anteriores até verificar a saúde e os logs.
 
 `db` inicializa os papéis no primeiro uso do volume. O usuário bootstrap do PostgreSQL é dono do banco somente para bootstrap/recuperação. `chatcraft_migrator` é dono do schema e recebe privilégios padrão para objetos futuros. `chatcraft_runtime` não é dono, não pode criar schema/tabelas nem contornar RLS e recebe apenas uso do schema e DML nas tabelas/sequências existentes e futuras. Mudanças de grants devem passar por migração operacional, não por conceder superusuário ao app. **Atenção:** scripts de inicialização do Postgres só rodam com volume vazio; alterar passwords no arquivo de ambiente não altera roles já inicializados. Faça rotação com procedimento SQL autenticado e atualize os consumidores de forma coordenada.
 
 ## URLs, proxy e saúde
 
-Configure `PUBLIC_HOST` como hostname sem esquema (por exemplo `chat.exemplo.com`) e cadastre `META_REDIRECT_URI` com a URL HTTPS exata que a implementação usar no OAuth. Configure as URLs correspondentes no painel Meta e confirme webhook, permissões e estado de publicação. Caddy obtém/renova certificado ACME e encaminha somente HTTP(S) ao serviço `app`. O Caddy tem IP fixo `172.30.0.2`; o alocador dinâmico do Docker fica restrito a `CHATCRAFT_DYNAMIC_RANGE=172.30.0.128/25`, para que o endereço do proxy não possa ser alocado ao banco. Mantenha `CHATCRAFT_SUBNET`, `CHATCRAFT_DYNAMIC_RANGE` e `CHATCRAFT_PROXY_IP` na mesma subnet, sem sobreposição com redes locais/VPN. Se trocar a subnet, ajuste também a faixa dinâmica e o IP fixo.
+Configure `PUBLIC_HOST` como hostname sem esquema (por exemplo `chat.exemplo.com`) e cadastre `META_REDIRECT_URI` com a URL HTTPS exata que a implementação usar no OAuth. Configure as URLs correspondentes no painel Meta e confirme webhook, permissões e estado de publicação. Caddy obtém/renova certificado ACME e encaminha login, OAuth, webhooks e links rastreados à API. As demais páginas e o SignalR vão ao Web. O proxy bloqueia `/api/*`, saúde e métricas. O Caddy tem IP fixo `172.30.0.2`; o alocador dinâmico do Docker fica restrito a `CHATCRAFT_DYNAMIC_RANGE=172.30.0.128/25`, para que o endereço do proxy não possa ser alocado ao banco. Mantenha `CHATCRAFT_SUBNET`, `CHATCRAFT_DYNAMIC_RANGE` e `CHATCRAFT_PROXY_IP` na mesma subnet, sem sobreposição com redes locais/VPN. Se trocar a subnet, ajuste também a faixa dinâmica e o IP fixo.
 
-`/health/live` e `/health/ready` respondem somente na rede Docker/loopback do app; `/metrics` também não é encaminhado pelo proxy. A primeira indica processo vivo; a segunda deve refletir dependências necessárias, inclusive o banco. `docker compose ps` mostra estado de health; para inspecionar dentro da rede, use `docker compose exec app` ou `docker compose exec db pg_isready -h 127.0.0.1 -U chatcraft_runtime -d chatcraft`. Health checks não devem retornar credenciais nem dados do banco.
+`/health/live` e `/health/ready` respondem somente na rede Docker/loopback da API. `/metrics` também não é encaminhado pelo proxy. A primeira indica processo vivo; a segunda deve refletir dependências necessárias, inclusive o banco. `docker compose ps` mostra estado de health; para inspecionar dentro da rede, use `docker compose exec api` ou `docker compose exec db pg_isready -h 127.0.0.1 -U chatcraft_runtime -d chatcraft`. Health checks não devem retornar credenciais nem dados do banco.
 
-O app persiste ASP.NET Data Protection em `/var/chatcraft/keys`, montado no volume nomeado `chatcraft_data_protection_keys` no projeto padrão e compartilhado com o processo app. Faça backup protegido desse chaveiro junto com o banco: sem ele, cookies e dados cifrados com Data Protection podem deixar de ser legíveis após recuperação. Restrinja acesso ao volume e nunca o publique.
+A API persiste ASP.NET Data Protection em `/var/chatcraft/keys`, montado no volume nomeado `chatcraft_data_protection_keys` no projeto padrão e compartilhado com os workers. O Web usa o volume separado `web_keys`. Faça backup protegido desse chaveiro junto com o banco: sem ele, cookies e dados cifrados com Data Protection podem deixar de ser legíveis após recuperação. Restrinja acesso ao volume e nunca o publique.
 
 ## Backup externo e restauração
 
@@ -108,14 +129,14 @@ gzip -t "$workdir/restore-keys.tgz"
 docker run --rm -v chatcraft-restore_data_protection_keys:/keys:ro alpine sh -ec 'find /keys -maxdepth 1 -type f -print'
 ```
 
-O prefixo `-p chatcraft-restore` faz o Compose criar recursos separados, inclusive `chatcraft-restore_postgres_data` e `chatcraft-restore_data_protection_keys`. O override também bloqueia a saída de rede do app; não inicie `app`, `proxy` nem `migrate` durante o replay. O dump contém itens pendentes e um worker ativo poderia enviar mensagens pela Meta. Valide versão de migração, contagens/identificadores esperados, consistência das filas e integridade do arquivo de chaves com `gzip -t` e a listagem isolada. Associe os dois arquivos pelo mesmo timestamp do ciclo de backup. Quando o binário da aplicação oferecer um verificador de credenciais, valide uma credencial de teste representativa contra o chaveiro restaurado, com `Worker__Enabled=false` e a rede de saída interna desse overlay; o verificador deve informar apenas sucesso/falha e não imprimir texto descriptografado. Até esse verificador existir, confirme integridade do arquivo e permissões do volume, sem iniciar o app. Registre data, versão do app/schema, duração, resultado e lacunas sem incluir tokens, dados pessoais ou credenciais. Nunca restaure diretamente por cima da produção como teste. Em falha de upload, os arquivos criptografados ficam no diretório privado temporário informado pelo comando; inspecione o estado do destino antes de removê-los. Remova os arquivos temporários e o projeto isolado após guardar a evidência sanitizada.
+O prefixo `-p chatcraft-restore` faz o Compose criar recursos separados, inclusive `chatcraft-restore_postgres_data` e `chatcraft-restore_data_protection_keys`. O override também bloqueia a saída de rede do app; não inicie `api`, `web`, `workers`, `proxy` nem `migrate` durante o replay. O dump contém itens pendentes e um worker ativo poderia enviar mensagens pela Meta. Valide versão de migração, contagens/identificadores esperados, consistência das filas e integridade do arquivo de chaves com `gzip -t` e a listagem isolada. Associe os dois arquivos pelo mesmo timestamp do ciclo de backup. Quando o binário da aplicação oferecer um verificador de credenciais, valide uma credencial de teste representativa contra o chaveiro restaurado, com `Worker__Enabled=false` e a rede de saída interna desse overlay; o verificador deve informar apenas sucesso/falha e não imprimir texto descriptografado. Até esse verificador existir, confirme integridade do arquivo e permissões do volume, sem iniciar o app. Registre data, versão do app/schema, duração, resultado e lacunas sem incluir tokens, dados pessoais ou credenciais. Nunca restaure diretamente por cima da produção como teste. Em falha de upload, os arquivos criptografados ficam no diretório privado temporário informado pelo comando; inspecione o estado do destino antes de removê-los. Remova os arquivos temporários e o projeto isolado após guardar a evidência sanitizada.
 
 O ensaio local desta versão comprovou backup e restauração somente com dados sintéticos. Isso não é evidência de recuperação de uma cópia de produção; nenhum dump ou dado produtivo foi incluído no ensaio ou nesta documentação.
 
 ## Limites e operação segura
 
 - Compose fornece persistência local e reinício de container, mas não HA, failover, atualização sem interrupção, rotação automática de segredo, backup externo ou monitoramento por si só. Automatize backup/alerta na plataforma escolhida e ensaie recuperação.
-- A rede privada não substitui firewall do host: publique apenas TCP 80/443 do proxy. Não publique portas do app ou banco. Proteja SSH e atualize SO, Docker e imagens base com rotina própria.
+- A rede privada não substitui firewall do host: publique apenas TCP 80/443 do proxy. Não publique portas da API, do Web ou do banco. Proteja SSH e atualize SO, Docker e imagens base com rotina própria.
 - Logs vão para stdout/stderr via driver padrão. Consulte `docker compose logs`; encaminhe-os para armazenamento/alerta externo com retenção e redaction apropriados. Use IDs de correlação sem tokens ou conteúdo de DM.
 - App Secret, token de verificação, senhas de banco/operador e credenciais Meta devem ser valores diferentes e ficar fora da imagem, Git, logs e tickets. O arquivo de ambiente é uma solução inicial; em produção, prefira secrets manager e rotação ensaiada.
 - Não ofereça o ambiente a clientes externos antes dos requisitos Meta de Live, Advanced Access, revisão/verificação aplicáveis e teste de isolamento/recuperação.
@@ -141,8 +162,8 @@ Quick replies ainda não estão implementadas/validadas. Até o contrato do work
 
 ```sh
 docker compose --env-file /caminho/privado/chatcraft.env ps
-docker compose --env-file /caminho/privado/chatcraft.env logs --since 15m app db proxy
+docker compose --env-file /caminho/privado/chatcraft.env logs --since 15m api web workers db proxy
 docker compose --env-file /caminho/privado/chatcraft.env exec db pg_isready -h 127.0.0.1 -U chatcraft_runtime -d chatcraft
 ```
 
-Se a migração falhar, não suba o novo app: guarde logs sanitizados, verifique conexão e espaço, corrija a causa e reexecute o comando one-shot. Se atualização de schema exigir rollback de dados, pare o app, restaure o dump e o chaveiro em ambiente isolado primeiro e siga um procedimento de recuperação revisado; não assuma que reverter a imagem reverte o schema.
+Se a migração falhar, não suba o novo app: guarde logs sanitizados, verifique conexão e espaço, corrija a causa e reexecute o comando one-shot. Se atualização de schema exigir rollback de dados, pare a API, o Web e os workers, restaure o dump e o chaveiro em ambiente isolado primeiro e siga um procedimento de recuperação revisado; não assuma que reverter a imagem reverte o schema.

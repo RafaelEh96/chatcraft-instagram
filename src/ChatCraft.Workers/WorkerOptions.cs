@@ -1,4 +1,4 @@
-namespace ChatCraft.Application;
+namespace ChatCraft.Workers;
 
 public sealed class WorkerOptions
 {

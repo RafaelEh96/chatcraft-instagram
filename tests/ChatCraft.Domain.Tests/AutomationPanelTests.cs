@@ -1,4 +1,5 @@
 using ChatCraft.Application.Panel;
+using ChatCraft.Contracts.Panel;
 using ChatCraft.Domain.Enums;
 using ChatCraft.Domain.Models.Account;
 using ChatCraft.Infrastructure.Context;
@@ -29,10 +30,9 @@ public sealed class AutomationPanelTests
     {
         var connection = Environment.GetEnvironmentVariable("CHATCRAFT_FLOW_TEST_DB")!;
         var session = new Session { Active = true };
-        await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+        await using var factory = new WebApplicationFactory<ChatCraft.Application.ApiProgram>().WithWebHostBuilder(builder =>
         {
             builder.UseSetting("ConnectionStrings:ChatCraft", connection);
-            builder.UseSetting("Worker:Enabled", "false");
             builder.ConfigureServices(services => services.AddSingleton<IOperatorSession>(session));
         });
         await using var scope = factory.Services.CreateAsyncScope();

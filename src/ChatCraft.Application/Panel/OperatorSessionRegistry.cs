@@ -1,6 +1,6 @@
 using System.Collections.Concurrent;
 
-namespace ChatCraft.Web.Panel;
+namespace ChatCraft.Application.Panel;
 
 public sealed class OperatorSessionRegistry(TimeProvider clock)
 {
