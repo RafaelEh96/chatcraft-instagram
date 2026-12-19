@@ -1,5 +1,6 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <ProjectReference Include="..\ChatCraft.Domain\ChatCraft.Domain.csproj" />
     <ProjectReference Include="..\ChatCraft.Repository\ChatCraft.Repository.csproj" />
   </ItemGroup>

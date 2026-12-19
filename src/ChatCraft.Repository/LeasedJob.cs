@@ -1,5 +1,5 @@
 using ChatCraft.Domain.Models.Job;
 
-namespace ChatCraft.Infrastructure.Queue;
+namespace ChatCraft.Repository;
 
 public sealed record LeasedJob(QueueJob Job, long LeaseVersion);

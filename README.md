@@ -2,6 +2,21 @@
 
 Este repositório contém o monólito ASP.NET Core e os arquivos para executá-lo com PostgreSQL em Docker Compose. O Compose publica somente o Caddy nas portas 80/443. O painel e os endpoints OAuth/webhook passam por HTTPS; PostgreSQL, endpoints de saúde e a rede entre serviços não são publicados.
 
+## Camadas da aplicação
+
+O Blazor Server e os endpoints HTTP compartilham o mesmo processo. O painel usa a API tipada de `ChatCraft.Application` por injeção de dependência. Cada operação valida a sessão do operador e abre seu próprio escopo, para que chamadas simultâneas do circuito não compartilhem um contexto de banco.
+
+| Projeto | Responsabilidade |
+| --- | --- |
+| Web | Hospedar Blazor, autenticação por cookie e ciclo de execução do worker. |
+| Application | Expor os contratos do painel, adaptar HTTP e iniciar o processamento de um job por escopo. |
+| Service | Coordenar regras de automação, OAuth, ingestão, entrega, janelas de envio e rastreamento. |
+| Domain | Manter entidades, estados e invariantes independentes da persistência. |
+| Repository | Implementar consultas, gravações, transações e bloqueios do PostgreSQL. |
+| Infrastructure | Configurar o contexto EF Core, mapeamentos, migrações, clientes da Meta e proteção de credenciais. |
+
+A fila usa `FOR UPDATE SKIP LOCKED` para reservar jobs concorrentes. A abertura de links e a decisão de enviar um lembrete disputam o bloqueio da mesma entrega. Essas consultas ficam parametrizadas em Repository. Os testes de arquitetura verificam as dependências compiladas da Web e impedem referências diretas ao EF Core e ao Npgsql nas camadas superiores.
+
 ## Requisitos
 
 - Docker Engine com Compose v2 (ou Docker Desktop com Compose v2).

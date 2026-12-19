@@ -1,9 +1,8 @@
 @page "/painel"
 @attribute [Authorize]
-@inject ChatCraft.Web.Panel.AutomationPanelBff Panel
-@inject ChatCraft.Web.Panel.InstagramMediaCatalog MediaCatalog
+@using ChatCraft.Application.Panel
+@inject AutomationPanelBff Panel
 @inject NavigationManager Navigation
-@inject ChatCraft.Infrastructure.Meta.MetaApiOptions MetaOptions
 
 <PageTitle>Painel · ChatCraft</PageTitle>
 <main class="container-fluid panel-shell py-4 py-lg-5">
@@ -13,7 +12,7 @@
             <h1>Automações</h1>
             <p>Configure comentários, mensagens e o material que será enviado.</p>
         </div>
-        <a class="btn btn-outline-secondary" href="/integracoes/instagram/oauth/iniciar">@(accounts.Any(x => x.Status == ChatCraft.Domain.Enums.EConnectionStatus.Operational) ? "Reconectar Instagram" : "Conectar Instagram")</a>
+        <a class="btn btn-outline-secondary" href="/integracoes/instagram/oauth/iniciar">@(accounts.Any(x => x.IsOperational) ? "Reconectar Instagram" : "Conectar Instagram")</a>
     </header>
 
     @if (!string.IsNullOrWhiteSpace(message))
@@ -97,14 +96,14 @@
                             <div class="col-12"><label class="form-label">Mensagem inicial enviada após o comentário</label><InputTextArea class="form-control" @bind-Value="form.InitialMessage" rows="2" /><div class="form-text">Depois da DM, a pessoa deve responder <strong>QUERO</strong> ou mencionar claramente a mensagem recebida para iniciar a entrega. Não use só uma saudação como confirmação.</div></div>
                             <div class="col-md-6"><div class="form-text pt-2">A primeira resposta é recebida como mensagem de texto. Botões de resposta ainda não estão disponíveis nesta integração.</div></div>
                             <div class="col-md-6">
-                                <div class="form-check mt-md-4"><InputCheckbox id="requires-follow" class="form-check-input" @bind-Value="form.RequiresFollow" disabled="@(!MetaOptions.FollowerLookupValidated)" /><label for="requires-follow" class="form-check-label">Exigir confirmação de seguidor</label></div>
-                                @if (!MetaOptions.FollowerLookupValidated) { <div class="form-text">A consulta de seguidor pela Meta ainda não foi validada. Regras existentes com essa exigência permanecem preservadas.</div> }
+                                <div class="form-check mt-md-4"><InputCheckbox id="requires-follow" class="form-check-input" @bind-Value="form.RequiresFollow" disabled="@(!Panel.FollowerLookupValidated)" /><label for="requires-follow" class="form-check-label">Exigir confirmação de seguidor</label></div>
+                                @if (!Panel.FollowerLookupValidated) { <div class="form-text">A consulta de seguidor pela Meta ainda não foi validada. Regras existentes com essa exigência permanecem preservadas.</div> }
                                 @if (form.RequiresFollow) { <InputText class="form-control mt-2" @bind-Value="form.FollowPrompt" placeholder="Texto do pedido" /><div class="form-text">A pessoa responde “já segui” ou “já segui sim”. O material só é liberado após a consulta da Meta confirmar que ela segue o perfil.</div> }
                             </div>
                             <div class="col-12"><label class="form-label">Mensagem com o material <span class="text-muted">(use {link})</span></label><InputTextArea class="form-control" @bind-Value="form.DeliveryMessage" rows="2" /></div>
                             <div class="col-12"><label class="form-label">Destino seguro (HTTPS)</label><InputText class="form-control" @bind-Value="form.DestinationUrl" placeholder="https://…" /></div>
                             <div class="col-md-8"><label class="form-label">Lembrete opcional</label><InputTextArea class="form-control" @bind-Value="form.ReminderMessage" rows="2" /><div class="form-text">Deixe em branco para desativar.</div></div>
-                            <div class="col-md-4"><label class="form-label">Atraso do lembrete</label><div class="input-group"><InputNumber class="form-control" @bind-Value="form.ReminderDelayMinutes" min="0" max="@ChatCraft.Web.Panel.AutomationEditModel.ReminderDelayMaximumMinutes" /><span class="input-group-text">min</span></div><div class="form-text">Com mensagem preenchida: de 1 a 1439 minutos após o envio do material. A janela da Meta começa na interação elegível; o worker não envia depois que ela termina.</div></div>
+                            <div class="col-md-4"><label class="form-label">Atraso do lembrete</label><div class="input-group"><InputNumber class="form-control" @bind-Value="form.ReminderDelayMinutes" min="0" max="@AutomationEditModel.ReminderDelayMaximumMinutes" /><span class="input-group-text">min</span></div><div class="form-text">Com mensagem preenchida: de 1 a 1439 minutos após o envio do material. A janela da Meta começa na interação elegível; o worker não envia depois que ela termina.</div></div>
                             <div class="col-12"><ValidationSummary /></div>
                             <div class="col-12 d-flex flex-wrap gap-2 pt-2">
                                 <button class="btn btn-primary" disabled="@(busy || accounts.Count == 0)">@if (busy) { <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span> } Salvar nova revisão</button>
@@ -143,10 +142,10 @@
 </main>
 
 @code {
-    private List<ChatCraft.Web.Panel.PanelAccount> accounts = [];
-    private List<ChatCraft.Web.Panel.PanelRule> rules = [];
-    private ChatCraft.Web.Panel.AutomationEditModel form = new();
-    private ChatCraft.Web.Panel.MediaCatalogResult? catalog;
+    private List<PanelAccount> accounts = [];
+    private List<PanelRule> rules = [];
+    private AutomationEditModel form = new();
+    private MediaCatalogResult? catalog;
     private readonly HashSet<string> selectedMediaIds = new(StringComparer.Ordinal);
     private bool allMedia = true;
     private bool loading = true;
@@ -156,7 +155,7 @@
     private long catalogGeneration;
     private string message = "";
 
-    private ChatCraft.Web.Panel.PanelAccount? SelectedAccount => accounts.FirstOrDefault(x => x.Id == form.AccountId);
+    private PanelAccount? SelectedAccount => accounts.FirstOrDefault(x => x.Id == form.AccountId);
 
     protected override async Task OnInitializedAsync() => await LoadAsync();
 
@@ -192,7 +191,7 @@
         catalogLoading = true;
         try
         {
-            var result = await MediaCatalog.GetAsync(accountId);
+            var result = await Panel.GetMediaAsync(accountId);
             if (generation == catalogGeneration && form.AccountId == accountId) catalog = result;
         }
         catch (UnauthorizedAccessException) { Navigation.NavigateTo("/auth/login", forceLoad: true); }
@@ -243,7 +242,7 @@
         finally { busy = false; }
     }
 
-    private async Task ToggleAsync(ChatCraft.Web.Panel.PanelRule rule)
+    private async Task ToggleAsync(PanelRule rule)
     {
         busy = true; message = "";
         try
@@ -256,9 +255,9 @@
         finally { busy = false; }
     }
 
-    private async Task Edit(ChatCraft.Web.Panel.PanelRule rule)
+    private async Task Edit(PanelRule rule)
     {
-        form = new ChatCraft.Web.Panel.AutomationEditModel
+        form = new AutomationEditModel
         {
             RuleId = rule.Id, ExpectedRevision = rule.CurrentRevision, AccountId = rule.AccountId, Name = rule.Name,
             Keywords = string.Join(", ", rule.Current.Keywords), MediaIds = string.Join(",", rule.Current.MediaIds),

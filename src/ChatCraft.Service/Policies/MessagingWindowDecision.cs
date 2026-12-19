@@ -1,4 +1,4 @@
-namespace ChatCraft.Application.Policies;
+namespace ChatCraft.Service.Policies;
 
 public enum MessagingWindowFailureReason
 {

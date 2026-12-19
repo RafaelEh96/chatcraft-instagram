@@ -3,16 +3,16 @@ using ChatCraft.Domain.Models.Job;
 using ChatCraft.Infrastructure.Context;
 using Microsoft.EntityFrameworkCore;
 
-namespace ChatCraft.Infrastructure.Queue;
+namespace ChatCraft.Repository;
 
-public sealed class PostgresJobStore(ChatCraftContext db)
+public sealed class PostgresJobStore(ChatCraftContext db) : IJobStore
 {
     public async Task<LeasedJob?> ReserveNextAsync(DateTimeOffset nowUtc, TimeSpan leaseDuration, CancellationToken cancellationToken)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         for (var skipped = 0; skipped < 20; skipped++)
         {
-            var jobs = await db.QueueJobs.FromSqlInterpolated($"""
+            var jobs = await db.QueueJobs.FromSql($"""
                 SELECT * FROM queue_jobs
                 WHERE (status = {(short)EJobStatus.Queued} AND due_at_utc <= {nowUtc})
                    OR (status = {(short)EJobStatus.InProgress} AND lease_until_utc <= {nowUtc})

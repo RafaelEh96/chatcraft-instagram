@@ -176,7 +176,7 @@ public sealed class PostgresWebhookFlowTests
         using (var scope = factory.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<ChatCraftContext>();
-            await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE queue_jobs SET due_at_utc = {DateTimeOffset.UtcNow.AddSeconds(-1)} WHERE action_key = {"reminder:" + deliveryId.ToString("N")}");
+            await db.Database.ExecuteSqlAsync($"UPDATE queue_jobs SET due_at_utc = {DateTimeOffset.UtcNow.AddSeconds(-1)} WHERE action_key = {"reminder:" + deliveryId.ToString("N")}");
         }
         await WaitUntilAsync(async () =>
         {

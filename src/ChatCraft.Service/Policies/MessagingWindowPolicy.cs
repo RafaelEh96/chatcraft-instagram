@@ -1,4 +1,4 @@
-namespace ChatCraft.Application.Policies;
+namespace ChatCraft.Service.Policies;
 
 /// <summary>
 /// Evaluates the provider messaging windows using UTC timestamps supplied by the caller.

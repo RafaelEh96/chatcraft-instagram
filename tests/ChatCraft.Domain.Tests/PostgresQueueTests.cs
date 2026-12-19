@@ -2,7 +2,7 @@ using ChatCraft.Domain.Enums;
 using ChatCraft.Domain.Models.Account;
 using ChatCraft.Domain.Models.Job;
 using ChatCraft.Infrastructure.Context;
-using ChatCraft.Infrastructure.Queue;
+using ChatCraft.Repository;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using Xunit;

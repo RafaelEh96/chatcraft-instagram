@@ -1,70 +1,28 @@
 using System.Globalization;
 using System.Net.Http.Headers;
 using System.Text.Json;
-using System.Security.Claims;
-using Microsoft.AspNetCore.Components.Authorization;
-using ChatCraft.Domain.Enums;
-using ChatCraft.Infrastructure.Context;
-using ChatCraft.Infrastructure.Meta;
 using Microsoft.AspNetCore.WebUtilities;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
 
-namespace ChatCraft.Web.Panel;
+namespace ChatCraft.Infrastructure.Meta;
 
-public sealed class InstagramMediaCatalog : IDisposable
+public interface IInstagramMediaClient
 {
-    private readonly AuthenticationStateProvider authentication;
-    private readonly OperatorSessionRegistry sessions;
-    private readonly IServiceScopeFactory scopes;
-    private readonly IHttpClientFactory clients;
-    private readonly ICredentialProtector protector;
+    Task<MediaCatalogResult> GetAsync(string metaAccountId, string token, CancellationToken cancellationToken);
+}
 
-    public InstagramMediaCatalog(AuthenticationStateProvider authentication, OperatorSessionRegistry sessions,
-        IServiceScopeFactory scopes, IHttpClientFactory clients, ICredentialProtector protector)
-    {
-        this.authentication = authentication;
-        this.sessions = sessions;
-        this.scopes = scopes;
-        this.clients = clients;
-        this.protector = protector;
-        authentication.AuthenticationStateChanged += OnAuthenticationStateChanged;
-    }
-
+public sealed class InstagramMediaClient(IHttpClientFactory clients) : IInstagramMediaClient
+{
     private const int PageSize = 25;
     private const int MaxPages = 3;
     private const string Fields = "id,caption,media_type,media_product_type,media_url,thumbnail_url,permalink,timestamp,children{media_url,thumbnail_url,media_type}";
 
-    public async Task<MediaCatalogResult> GetAsync(Guid accountId, CancellationToken cancellationToken = default)
+    public async Task<MediaCatalogResult> GetAsync(string metaAccountId, string token, CancellationToken cancellationToken)
     {
-        var user = (await authentication.GetAuthenticationStateAsync()).User;
-        var sid = user.FindFirstValue("sid");
-        if (user.Identity?.IsAuthenticated != true || string.IsNullOrWhiteSpace(sid) || !sessions.IsActive(sid))
-            throw new UnauthorizedAccessException("Sua sessão expirou. Entre novamente.");
-        if (accountId == Guid.Empty) throw new PanelOperationException("Selecione uma conta válida.");
-
-        string metaAccountId;
-        string token;
-        bool operational;
-        await using (var scope = scopes.CreateAsyncScope())
-        {
-            var db = scope.ServiceProvider.GetRequiredService<ChatCraftContext>();
-            var account = await db.InstagramAccounts.AsNoTracking().Include(x => x.Credentials)
-                .SingleOrDefaultAsync(x => x.Id == accountId, cancellationToken)
-                ?? throw new PanelOperationException("A conta selecionada não está disponível.");
-            var credential = account.Credentials.SingleOrDefault(x => x.Id == account.ActiveCredentialId);
-            operational = account.Status == EConnectionStatus.Operational && credential?.IsUsableAt(DateTimeOffset.UtcNow) == true;
-            if (!operational || credential is null)
-                return new MediaCatalogResult([], false, false, true, "Esta conta precisa ser conectada ou reconectada para consultar as mídias.");
-            metaAccountId = account.MetaAccountId;
-            token = protector.Unprotect(credential.Ciphertext);
-        }
-
         var items = new List<InstagramMediaItem>();
         var cursor = (string?)null;
         try
         {
-            var client = clients.CreateClient("chatcraft-graph");
+            using var client = clients.CreateClient("chatcraft-graph");
             for (var page = 0; page < MaxPages; page++)
             {
                 var endpoint = QueryHelpers.AddQueryString($"{Uri.EscapeDataString(metaAccountId)}/media", new Dictionary<string, string?>
@@ -153,17 +111,6 @@ public sealed class InstagramMediaCatalog : IDisposable
         && uri.Scheme == Uri.UriSchemeHttps
         && (uri.Host.EndsWith(".fbcdn.net", StringComparison.OrdinalIgnoreCase)
             || uri.Host.EndsWith(".cdninstagram.com", StringComparison.OrdinalIgnoreCase));
-
-    private void OnAuthenticationStateChanged(Task<Microsoft.AspNetCore.Components.Authorization.AuthenticationState> stateTask)
-        => _ = RefreshAuthenticationStateAsync(stateTask);
-
-    private static async Task RefreshAuthenticationStateAsync(Task<Microsoft.AspNetCore.Components.Authorization.AuthenticationState> stateTask)
-    {
-        try { _ = await stateTask.ConfigureAwait(false); }
-        catch (OperationCanceledException) { }
-    }
-
-    public void Dispose() => authentication.AuthenticationStateChanged -= OnAuthenticationStateChanged;
 }
 
 public sealed record InstagramMediaItem(string Id, string Type, string Caption, string? ThumbnailUrl, string? Permalink, DateTimeOffset? CreatedAtUtc);

@@ -1,4 +1,4 @@
-using ChatCraft.Application.Policies;
+using ChatCraft.Service.Policies;
 using Xunit;
 
 namespace ChatCraft.Domain.Tests;
