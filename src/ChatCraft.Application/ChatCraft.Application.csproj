@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
   <ItemGroup>
+    <EmbeddedResource Include="../ChatCraft.Web/Login.html" LogicalName="ChatCraft.Login.html" />
     <ProjectReference Include="..\ChatCraft.Contracts\ChatCraft.Contracts.csproj" />
     <ProjectReference Include="..\ChatCraft.Service\ChatCraft.Service.csproj" />
   </ItemGroup>

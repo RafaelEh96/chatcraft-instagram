@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.RegularExpressions;
 using ChatCraft.Web;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
@@ -8,6 +9,22 @@ namespace ChatCraft.Domain.Tests;
 
 public sealed class WebAvailabilityTests
 {
+    [Fact]
+    public async Task InteractiveScriptAndLoginAssetsAreServedWithoutAuthentication()
+    {
+        await using var web = new WebApplicationFactory<WebProgram>();
+        using var browser = web.CreateClient(new WebApplicationFactoryClientOptions
+            { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
+        var page = await browser.GetStringAsync("/");
+        var script = Regex.Match(page, """<script src="([^"]*_framework/blazor\.web[^"]*\.js)" """.Trim()).Groups[1].Value;
+        Assert.NotEmpty(script);
+        using var response = await browser.GetAsync(script);
+        response.EnsureSuccessStatusCode();
+        Assert.Contains("javascript", response.Content.Headers.ContentType?.MediaType ?? "");
+        foreach (var path in new[] { "/css/entry.css", "/mark.svg", "/orbit.svg" })
+            Assert.Equal(HttpStatusCode.OK, (await browser.GetAsync(path)).StatusCode);
+    }
+
     [Fact]
     public async Task ApiOutageDoesNotBlockPublicPagesOrTreatOperatorAsLoggedOut()
     {

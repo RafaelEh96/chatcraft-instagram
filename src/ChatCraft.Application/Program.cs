@@ -1,7 +1,6 @@
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.Encodings.Web;
 using System.Net;
 using ChatCraft.Application;
 using ChatCraft.Application.Endpoints;
@@ -78,17 +77,13 @@ if (args.Contains("--migrate", StringComparer.Ordinal))
 
 app.MapChatCraftApi();
 app.MapPanelApi();
-app.MapGet("/auth/login", (HttpContext context, IAntiforgery antiforgery) =>
-{
-    var tokens = antiforgery.GetAndStoreTokens(context);
-    var token = HtmlEncoder.Default.Encode(tokens.RequestToken ?? string.Empty);
-    return Results.Content($"<!doctype html><html lang=pt-br><meta charset=utf-8><title>Entrar · ChatCraft</title><h1>Entrar no ChatCraft</h1><form method=post><input type=hidden name=__RequestVerificationToken value=\"{token}\"><label>Usuário <input name=username autocomplete=username required></label><label>Senha <input type=password name=password autocomplete=current-password required></label><button>Entrar</button></form>", "text/html; charset=utf-8");
-}).AllowAnonymous();
+app.MapGet("/auth/login", (HttpContext context, IAntiforgery antiforgery, IConfiguration config) =>
+    LoginPage.Render(context, antiforgery, config)).AllowAnonymous();
 
 app.MapPost("/auth/login", async (HttpContext context, IConfiguration config, IAntiforgery antiforgery, OperatorSessionRegistry sessions) =>
 {
     try { await antiforgery.ValidateRequestAsync(context); }
-    catch (AntiforgeryValidationException) { return Results.BadRequest("Token antifalsificação inválido."); }
+    catch (AntiforgeryValidationException) { return LoginPage.Render(context, antiforgery, config, "A página expirou. Entre novamente.", 400); }
     var form = await context.Request.ReadFormAsync();
     var expectedUser = config["Operator:Username"];
     var expectedPassword = config["Operator:Password"];
@@ -98,7 +93,7 @@ app.MapPost("/auth/login", async (HttpContext context, IConfiguration config, IA
         || !string.Equals(form["username"].ToString(), expectedUser, StringComparison.Ordinal)
         || suppliedPassword.Length != expectedBytes.Length
         || !CryptographicOperations.FixedTimeEquals(suppliedPassword, expectedBytes))
-        return Results.Content("Credenciais inválidas ou Operator não configurado.", "text/plain", statusCode: StatusCodes.Status401Unauthorized);
+        return LoginPage.Render(context, antiforgery, config, "Usuário ou senha incorretos. Tente novamente.", 401);
 
     var sid = WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
     sessions.Register(sid, DateTimeOffset.UtcNow.AddHours(8));

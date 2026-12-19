@@ -8,11 +8,11 @@
 <main class="container-fluid panel-shell py-4 py-lg-5">
     <header class="panel-heading mb-4">
         <div>
-            <div class="eyebrow">CENTRAL DE AUTOMAÇÃO</div>
             <h1>Automações</h1>
-            <p>Configure comentários, mensagens e o material que será enviado.</p>
+            <p>Transforme comentários no Instagram em conversas no Direct.</p>
         </div>
-        <a class="btn btn-outline-secondary" href="/integracoes/instagram/oauth/iniciar">@(accounts.Any(x => x.IsOperational) ? "Reconectar Instagram" : "Conectar Instagram")</a>
+        <a class="btn btn-primary connect" data-enhance-nav="false" href="/integracoes/instagram/oauth/iniciar">
+            <svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r=".65"/></svg>@(accounts.Any(x => x.IsOperational) ? "Reconectar Instagram" : "Conectar Instagram")</a>
     </header>
 
     @if (!string.IsNullOrWhiteSpace(message))
@@ -26,14 +26,22 @@
     else
     {
         <section class="row g-4 align-items-start">
-            <div class="col-xl-7">
+            <div class="col-lg-7">
                 <div class="panel-card">
                     <div class="panel-card-heading">
-                        <div><div class="eyebrow">CONFIGURAÇÃO</div><h2>@(form.RuleId is null ? "Nova automação" : "Editar automação")</h2></div>
+                        <div class="section-title"><span class="tile"><svg viewBox="0 0 24 24"><path d="M14 2 4 14h7l-1 8 10-12h-7z"/></svg></span><h2>@(form.RuleId is null ? "Nova automação" : "Editar automação")</h2></div>
                         @if (form.RuleId is not null) { <span class="badge rounded-pill text-bg-light">Revisão @form.ExpectedRevision</span> }
                     </div>
+                    @if (accounts.Count == 0)
+                    {
+                        <div class="notice">
+                            <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v1"/></svg>
+                            <span>Você pode testar a prévia agora. Conecte o Instagram para salvar.</span>
+                        </div>
+                    }
                     <EditForm Model="form" OnValidSubmit="SaveAsync">
                         <DataAnnotationsValidator />
+                        <h3 class="step"><span>1</span> Conta e publicação</h3>
                         <div class="row g-3">
                             <div class="col-md-6">
                                 <label class="form-label" for="account-select">Conta profissional</label>
@@ -46,12 +54,12 @@
                                     <div class="form-text @(selected.HasUsableCredential ? "text-success" : "text-warning")">@(selected.HasUsableCredential ? "Conectada e pronta" : "Precisa conectar ou reconectar")</div>
                                 }
                             </div>
-                            <div class="col-md-6"><label class="form-label">Nome da automação</label><InputText class="form-control" @bind-Value="form.Name" maxlength="120" /></div>
+                            <div class="col-md-6"><label class="form-label" for="rule-name">Nome da automação</label><InputText id="rule-name" placeholder="Ex. Guia de fotografia" class="form-control" @bind-Value="form.Name" maxlength="120" /></div>
 
                             <div class="col-12">
-                                <label class="form-label">Publicações que acionam a automação</label>
+                                <label class="form-label">Publicações</label>
                                 <div class="media-picker">
-                                    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+                                    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
                                         <div class="form-check"><input id="all-media" class="form-check-input" type="checkbox" checked="@allMedia" @onchange="ToggleAllMedia" disabled="@busy" /><label for="all-media" class="form-check-label">Qualquer publicação</label></div>
                                         @if (form.AccountId != Guid.Empty) { <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="LoadMediaAsync" disabled="@(busy || catalogLoading)">@(catalogLoading ? "Atualizando…" : "Atualizar catálogo")</button> }
                                     </div>
@@ -67,7 +75,7 @@
                                     {
                                         <div class="catalog-state">Nenhuma publicação disponível para esta conta.</div>
                                     }
-                                    else if (catalog is { Items.Count: > 0 })
+                                    else if (!allMedia && catalog is { Items.Count: > 0 })
                                     {
                                         <div class="media-grid">
                                             @foreach (var media in catalog.Items)
@@ -88,25 +96,46 @@
                                         </div>
                                         @if (catalog.HasMore) { <div class="form-text mt-3">Mostrando até 75 publicações recentes. Refine a seleção para continuar.</div> }
                                     }
-                                    @if (allMedia) { <div class="small text-warning mt-2">Esta regra poderá responder a qualquer publicação elegível desta conta.</div> }
+                                    @if (allMedia) { <div class="form-text">A automação vale para todos os posts e reels desta conta.</div> }
                                 </div>
                             </div>
 
-                            <div class="col-12"><label class="form-label">Palavras-chave</label><InputText class="form-control" @bind-Value="form.Keywords" placeholder="promoção, lançamento" /><div class="form-text">Separe por vírgula. Deixe vazio para aceitar qualquer comentário elegível.</div></div>
-                            <div class="col-12"><label class="form-label">Mensagem inicial enviada após o comentário</label><InputTextArea class="form-control" @bind-Value="form.InitialMessage" rows="2" /><div class="form-text">Depois da DM, a pessoa deve responder <strong>QUERO</strong> ou mencionar claramente a mensagem recebida para iniciar a entrega. Não use só uma saudação como confirmação.</div></div>
-                            <div class="col-md-6"><div class="form-text pt-2">A primeira resposta é recebida como mensagem de texto. Botões de resposta ainda não estão disponíveis nesta integração.</div></div>
-                            <div class="col-md-6">
-                                <div class="form-check mt-md-4"><InputCheckbox id="requires-follow" class="form-check-input" @bind-Value="form.RequiresFollow" disabled="@(!features.FollowerLookupValidated)" /><label for="requires-follow" class="form-check-label">Exigir confirmação de seguidor</label></div>
-                                @if (!features.FollowerLookupValidated) { <div class="form-text">A consulta de seguidor pela Meta ainda não foi validada. Regras existentes com essa exigência permanecem preservadas.</div> }
-                                @if (form.RequiresFollow) { <InputText class="form-control mt-2" @bind-Value="form.FollowPrompt" placeholder="Texto do pedido" /><div class="form-text">A pessoa responde “já segui” ou “já segui sim”. O material só é liberado após a consulta da Meta confirmar que ela segue o perfil.</div> }
+                            <div class="col-12"><label class="form-label" for="keywords">Palavras-chave</label><input id="keywords" class="form-control" @bind="form.Keywords" @bind:event="oninput" placeholder="promoção, lançamento" /><div class="form-text">Separe por vírgula. Deixe vazio para aceitar qualquer comentário elegível.</div></div>
+                        </div>
+                        <h3 class="step"><span>2</span> Conversa no Direct</h3>
+                        <div class="row g-3">
+                            <div class="col-12">
+                                <label for="intro" class="form-label">Mensagem inicial</label>
+                                <textarea class="form-control" id="intro" @bind="form.InitialMessage" @bind:event="oninput" maxlength="1000" rows="2"></textarea>
+                                <div class="form-text">Peça à pessoa para responder <strong>QUERO</strong> antes de receber o material.</div>
                             </div>
-                            <div class="col-12"><label class="form-label">Mensagem com o material <span class="text-muted">(use {link})</span></label><InputTextArea class="form-control" @bind-Value="form.DeliveryMessage" rows="2" /></div>
-                            <div class="col-12"><label class="form-label">Destino seguro (HTTPS)</label><InputText class="form-control" @bind-Value="form.DestinationUrl" placeholder="https://…" /></div>
-                            <div class="col-md-8"><label class="form-label">Lembrete opcional</label><InputTextArea class="form-control" @bind-Value="form.ReminderMessage" rows="2" /><div class="form-text">Deixe em branco para desativar.</div></div>
-                            <div class="col-md-4"><label class="form-label">Atraso do lembrete</label><div class="input-group"><InputNumber class="form-control" @bind-Value="form.ReminderDelayMinutes" min="0" max="@AutomationEditModel.ReminderDelayMaximumMinutes" /><span class="input-group-text">min</span></div><div class="form-text">Com mensagem preenchida: de 1 a 1439 minutos após o envio do material. A janela da Meta começa na interação elegível; o worker não envia depois que ela termina.</div></div>
+                            <div class="col-12">
+                                <div class="form-check form-switch">
+                                    <InputCheckbox id="requires-follow" class="form-check-input" @bind-Value="form.RequiresFollow" disabled="@(!features.FollowerLookupValidated)" />
+                                    <label for="requires-follow" class="form-check-label">Exigir confirmação de seguidor</label>
+                                </div>
+                                @if (!features.FollowerLookupValidated) { <div class="form-text">Disponível após a validação da consulta de seguidores pela Meta.</div> }
+                                @if (form.RequiresFollow)
+                                {
+                                    <label for="follow-prompt" class="form-label mt-2">Pedido de confirmação</label>
+                                    <input id="follow-prompt" class="form-control" @bind="form.FollowPrompt" @bind:event="oninput" />
+                                    <div class="form-text">A pessoa responde “já segui” ou “já segui sim”. A entrega depende da confirmação da Meta.</div>
+                                }
+                            </div>
+                            <div class="col-12">
+                                <label class="form-label" for="delivery">Mensagem com o material</label>
+                                <textarea id="delivery" class="form-control" @bind="form.DeliveryMessage" @bind:event="oninput" rows="2" maxlength="1000"></textarea>
+                                <div class="form-text">Use <strong>{link}</strong> onde deseja inserir o endereço do material.</div>
+                            </div>
+                            <div class="col-12"><label for="destination" class="form-label">Link do material</label><input type="url" id="destination" class="form-control" @bind="form.DestinationUrl" @bind:event="oninput" placeholder="https://…" /></div>
+                        </div>
+                        <h3 class="step"><span>3</span> Lembrete <small>Opcional</small></h3>
+                        <div class="row g-3">
+                            <div class="col-md-8"><label for="reminder" class="form-label">Mensagem</label><textarea id="reminder" class="form-control" @bind="form.ReminderMessage" @bind:event="oninput" rows="2"></textarea><div class="form-text">Deixe em branco para desativar. Só enviamos se o link ainda não foi aberto.</div></div>
+                            <div class="col-md-4"><label for="delay" class="form-label">Enviar após</label><div class="input-group"><InputNumber id="delay" class="form-control" @bind-Value="form.ReminderDelayMinutes" min="0" max="@AutomationEditModel.ReminderDelayMaximumMinutes" /><span class="input-group-text">min</span></div><div class="form-text">De 1 a 1.439 minutos.</div></div>
                             <div class="col-12"><ValidationSummary /></div>
                             <div class="col-12 d-flex flex-wrap gap-2 pt-2">
-                                <button class="btn btn-primary" disabled="@(busy || accounts.Count == 0)">@if (busy) { <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span> } Salvar nova revisão</button>
+                                <button class="btn btn-primary" disabled="@(busy || accounts.Count == 0)">@if (busy) { <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span> } @(form.RuleId is null ? "Salvar automação" : "Salvar nova revisão")</button>
                                 <button type="button" class="btn btn-light" @onclick="ResetForm" disabled="@busy">Limpar</button>
                             </div>
                         </div>
@@ -114,10 +143,33 @@
                 </div>
             </div>
 
-            <aside class="col-xl-5">
+            <aside class="col-lg-5">
+                <div class="side-stack">
+                <div class="panel-card preview">
+                    <div class="panel-card-heading">
+                        <div class="section-title"><span class="tile"><svg viewBox="0 0 24 24"><path d="M20 10v5a4 4 0 0 1-4 4H9l-5 3V8a4 4 0 0 1 4-4h5"/><path d="M18 2v6m-3-3h6"/></svg></span><h2>Prévia do Direct</h2></div>
+                        <span class="simulation">Simulação</span>
+                    </div>
+                    <div class="chat">
+                        <div class="trigger">Comentário <b>@PreviewKeyword</b></div>
+                        <div class="chat-row"><img src="/mark.svg" alt="" /><div class="bubble outgoing">@form.InitialMessage</div></div>
+                        <div class="bubble incoming">QUERO</div>
+                        @if (form.RequiresFollow)
+                        {
+                            <div class="chat-row"><img src="/mark.svg" alt="" /><div class="bubble outgoing">@form.FollowPrompt</div></div>
+                            <div class="bubble incoming">Já segui</div>
+                        }
+                        <div class="chat-row"><img src="/mark.svg" alt="" /><div class="bubble outgoing">@PreviewDelivery</div></div>
+                        @if (!string.IsNullOrWhiteSpace(form.ReminderMessage) && form.ReminderDelayMinutes > 0)
+                        {
+                            <div class="time-label">Após @form.ReminderDelayMinutes min sem clique</div>
+                            <div class="chat-row"><img src="/mark.svg" alt="" /><div class="bubble outgoing">@form.ReminderMessage</div></div>
+                        }
+                    </div>
+                </div>
                 <div class="panel-card rules-card">
-                    <div class="panel-card-heading"><div><div class="eyebrow">EM USO</div><h2>Suas automações</h2></div><span class="badge rounded-pill text-bg-light">@rules.Count</span></div>
-                    @if (rules.Count == 0) { <div class="empty-state">As regras que você criar aparecerão aqui.</div> }
+                    <div class="panel-card-heading"><h2>Suas automações</h2><span class="badge rounded-pill text-bg-light">@rules.Count</span></div>
+                    @if (rules.Count == 0) { <div class="empty-state"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 10h18m-13 5h5"/></svg>As automações salvas aparecem aqui.</div> }
                     else
                     {
                         <div class="rule-list">
@@ -135,13 +187,19 @@
                         </div>
                     }
                 </div>
-                <div class="panel-note mt-3">Cada edição cria uma revisão nova. Entregas já iniciadas continuam usando a versão escolhida quando começaram.</div>
+                @if (rules.Count > 0) { <div class="panel-note">Cada edição cria uma nova revisão. Entregas em andamento mantêm a versão original.</div> }
+                </div>
             </aside>
         </section>
     }
 </main>
 
 @code {
+    private string PreviewKeyword => form.Keywords.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? "Qualquer comentário";
+    private string PreviewDelivery => form.DeliveryMessage.Contains("{link}", StringComparison.Ordinal)
+        ? form.DeliveryMessage.Replace("{link}", form.DestinationUrl, StringComparison.Ordinal)
+        : $"{form.DeliveryMessage} {form.DestinationUrl}";
+
     private PanelFeatures features = new(false);
     private List<PanelAccount> accounts = [];
     private List<PanelRule> rules = [];

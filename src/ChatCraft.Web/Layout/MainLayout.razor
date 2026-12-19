@@ -1,19 +1,33 @@
 @inherits LayoutComponentBase
+@inject NavigationManager Navigation
 
-<div class="chatcraft-app">
-    <header class="app-header">
-        <NavMenu />
-        <div class="app-header-actions">
-            <a class="header-help" href="/privacidade">Privacidade</a>
-            <AuthorizeView>
-                <Authorized>
-                    <form method="post" action="/auth/logout"><AntiforgeryToken /><button class="btn btn-sm btn-outline-secondary">Sair</button></form>
-                </Authorized>
-                <NotAuthorized><a class="btn btn-sm btn-outline-secondary" href="/auth/login">Entrar</a></NotAuthorized>
-            </AuthorizeView>
-        </div>
-    </header>
-    <main class="app-content">
+@if (new Uri(Navigation.Uri).AbsolutePath == "/")
+{
+    @Body
+}
+else
+{
+    <div class="chatcraft-app">
+        <header class="app-header">
+            <div class="header-inner">
+                <NavMenu />
+                <div class="app-header-actions">
+                    <a class="header-help" href="/privacidade">Privacidade</a>
+                    <AuthorizeView>
+                        <Authorized>
+                            <div class="operator"><span>@context.User.Identity?.Name?.FirstOrDefault().ToString().ToUpperInvariant()</span>@context.User.Identity?.Name</div>
+                            <form method="post" action="/auth/logout">
+                                <AntiforgeryToken />
+                                <button class="sign-out" title="Sair do painel" aria-label="Sair do painel">
+                                    <svg viewBox="0 0 24 24"><path d="M10 4H4v16h6m-1-8h12m-5-5 5 5-5 5"/></svg>
+                                </button>
+                            </form>
+                        </Authorized>
+                        <NotAuthorized><a class="btn btn-primary" href="/auth/login" data-enhance-nav="false">Entrar</a></NotAuthorized>
+                    </AuthorizeView>
+                </div>
+            </div>
+        </header>
         @Body
-    </main>
-</div>
+    </div>
+}
