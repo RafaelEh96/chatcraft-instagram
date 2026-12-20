@@ -1,16 +1,17 @@
 using System.Security.Claims;
-using System.Security.Cryptography;
-using System.Text;
+using ChatCraft.Domain.Models.Account;
+using ChatCraft.Repository.Accounts;
+using ChatCraft.Repository.Panel;
+using ChatCraft.Service.Accounts;
+using Microsoft.AspNetCore.Identity;
 using System.Net;
 using ChatCraft.Application;
 using ChatCraft.Application.Endpoints;
 using ChatCraft.Application.Panel;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
-using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.RateLimiting;
-using Microsoft.AspNetCore.WebUtilities;
 using System.Threading.RateLimiting;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -21,6 +22,12 @@ builder.Services.AddChatCraftApplication(builder.Configuration);
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddSingleton<OperatorSessionRegistry>();
 builder.Services.AddScoped<IOperatorSession, HttpOperatorSession>();
+builder.Services.AddScoped<CompanySession>();
+builder.Services.AddScoped<IPanelOwner>(sp => sp.GetRequiredService<CompanySession>());
+builder.Services.AddScoped<IMembershipRepository, MembershipRepository>();
+builder.Services.AddScoped<MembershipService>();
+builder.Services.AddScoped<IPasswordHasher<PanelUser>, PasswordHasher<PanelUser>>();
+builder.Services.Configure<PasswordHasherOptions>(options => options.IterationCount = 210000);
 builder.Services.AddPanelApplication();
 builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme).AddCookie(options =>
 {
@@ -31,20 +38,18 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
     options.SlidingExpiration = false;
     options.ExpireTimeSpan = TimeSpan.FromHours(8);
     options.LoginPath = "/auth/login";
+    options.Events.OnRedirectToAccessDenied = context =>
+    {
+        context.Response.StatusCode = StatusCodes.Status403Forbidden;
+        return Task.CompletedTask;
+    };
     options.Events.OnRedirectToLogin = context =>
     {
         if (context.Request.Path.StartsWithSegments("/api")) context.Response.StatusCode = 401;
         else context.Response.Redirect(context.RedirectUri);
         return Task.CompletedTask;
     };
-    options.Events.OnValidatePrincipal = context =>
-    {
-        var sid = context.Principal?.FindFirstValue("sid");
-        var sessions = context.HttpContext.RequestServices.GetRequiredService<OperatorSessionRegistry>();
-        if (!string.IsNullOrWhiteSpace(sid) && sessions.IsActive(sid)) return Task.CompletedTask;
-        context.RejectPrincipal();
-        return context.HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
-    };
+    options.Events.OnValidatePrincipal = CompanySession.ValidateAsync;
 });
 builder.Services.AddAuthorization();
 builder.Services.AddAntiforgery(options => options.Cookie.Name = "chatcraft.antiforgery");
@@ -77,31 +82,7 @@ if (args.Contains("--migrate", StringComparer.Ordinal))
 
 app.MapChatCraftApi();
 app.MapPanelApi();
-app.MapGet("/auth/login", (HttpContext context, IAntiforgery antiforgery, IConfiguration config) =>
-    LoginPage.Render(context, antiforgery, config)).AllowAnonymous();
-
-app.MapPost("/auth/login", async (HttpContext context, IConfiguration config, IAntiforgery antiforgery, OperatorSessionRegistry sessions) =>
-{
-    try { await antiforgery.ValidateRequestAsync(context); }
-    catch (AntiforgeryValidationException) { return LoginPage.Render(context, antiforgery, config, "A página expirou. Entre novamente.", 400); }
-    var form = await context.Request.ReadFormAsync();
-    var expectedUser = config["Operator:Username"];
-    var expectedPassword = config["Operator:Password"];
-    var suppliedPassword = Encoding.UTF8.GetBytes(form["password"].ToString());
-    var expectedBytes = Encoding.UTF8.GetBytes(expectedPassword ?? string.Empty);
-    if (string.IsNullOrEmpty(expectedUser) || expectedBytes.Length == 0
-        || !string.Equals(form["username"].ToString(), expectedUser, StringComparison.Ordinal)
-        || suppliedPassword.Length != expectedBytes.Length
-        || !CryptographicOperations.FixedTimeEquals(suppliedPassword, expectedBytes))
-        return LoginPage.Render(context, antiforgery, config, "Usuário ou senha incorretos. Tente novamente.", 401);
-
-    var sid = WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
-    sessions.Register(sid, DateTimeOffset.UtcNow.AddHours(8));
-    await context.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme,
-        new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Name, expectedUser), new Claim("sid", sid)], CookieAuthenticationDefaults.AuthenticationScheme)));
-    return Results.Redirect(config["Frontend:PanelUrl"] ?? "/painel");
-}).AllowAnonymous().RequireRateLimiting("operator-login");
-
+app.MapMembership();
 app.MapGet("/api/session", (ClaimsPrincipal user) => Results.Ok(new { name = user.Identity!.Name }))
     .RequireAuthorization();
 app.MapPost("/api/session/logout", async (HttpContext context, OperatorSessionRegistry sessions) =>

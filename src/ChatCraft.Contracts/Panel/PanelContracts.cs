@@ -3,7 +3,13 @@ using System.Text.Json.Serialization;
 
 namespace ChatCraft.Contracts.Panel;
 
-public sealed record PanelFeatures(bool FollowerLookupValidated);
+public sealed record PanelFeatures(bool FollowerLookupValidated, bool MetaConfigured = false, string CompanyName = "", bool IsAdmin = false);
+public sealed record CompanyInfo(Guid Id, string Name, bool IsAdmin);
+public sealed record MemberInfo(Guid Id, string Username, bool IsAdmin);
+public sealed record CompanyList(Guid ActiveId, CompanyInfo[] Companies, MemberInfo[] Members);
+public sealed record CompanyRequest(string Name, string Code);
+public sealed record IdRequest(Guid Id);
+public sealed record InviteResponse(string Code);
 public sealed record PauseRuleRequest(Guid AccountId, Guid RuleId, [property: JsonRequired] bool Paused);
 public sealed record PanelError(string Message);
 

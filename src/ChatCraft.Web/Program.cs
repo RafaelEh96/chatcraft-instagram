@@ -38,10 +38,31 @@ app.MapGet("/health/live", () => Results.Ok());
 if (app.Environment.IsDevelopment())
 {
     // In production Caddy routes these browser navigations directly to the API.
+    app.MapGet("/auth/cadastro", () => Results.Redirect(new Uri(api, "auth/cadastro").AbsoluteUri));
     app.MapGet("/auth/login", () => Results.Redirect(new Uri(api, "auth/login").AbsoluteUri));
     app.MapGet("/integracoes/instagram/oauth/iniciar", () =>
         Results.Redirect(new Uri(api, "integracoes/instagram/oauth/iniciar").AbsoluteUri));
 }
+
+app.MapPost("/empresas/selecionar", async (HttpContext context, IAntiforgery antiforgery, IHttpClientFactory clients) =>
+{
+    try { await antiforgery.ValidateRequestAsync(context); }
+    catch (AntiforgeryValidationException) { return Results.BadRequest("Atualize a página e tente novamente."); }
+    var form = await context.Request.ReadFormAsync(context.RequestAborted);
+    if (!Guid.TryParse(form["id"], out var id)) return Results.BadRequest();
+    using var client = clients.CreateClient("api");
+    using var request = new HttpRequestMessage(HttpMethod.Post, "api/panel/companies/select")
+    {
+        Content = JsonContent.Create(new ChatCraft.Contracts.Panel.IdRequest(id))
+    };
+    request.Headers.Add("X-ChatCraft", "1");
+    request.Headers.Add("Cookie", $"chatcraft.session={context.User.FindFirstValue("api_cookie")}");
+    using var response = await client.SendAsync(request, context.RequestAborted);
+    if (!response.IsSuccessStatusCode) return Results.Redirect("/empresas");
+    var cookie = response.Headers.GetValues("Set-Cookie").Single(x => x.StartsWith("chatcraft.session=", StringComparison.Ordinal));
+    context.Response.Headers.Append("Set-Cookie", cookie);
+    return Results.Redirect("/painel");
+}).RequireAuthorization();
 
 app.MapPost("/auth/logout", async (HttpContext context, IAntiforgery antiforgery, IHttpClientFactory clients) =>
 {

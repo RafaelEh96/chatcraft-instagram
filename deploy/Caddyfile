@@ -13,7 +13,7 @@
 	encode zstd gzip
 	@private path /api /api/* /health /health/* /metrics /metrics/*
 	respond @private 404
-	@api path /auth/login /integracoes/instagram/oauth/* /webhooks/meta/instagram /r/*
+	@api path /auth/login /auth/cadastro /integracoes/instagram/oauth/* /webhooks/meta/instagram /r/*
 	reverse_proxy @api api:8080
 	reverse_proxy web:8080
 }

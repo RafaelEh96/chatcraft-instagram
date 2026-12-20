@@ -16,7 +16,7 @@ partial class ChatCraftContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261130143818_interaction_acceptance_time";
+    public override string LastMigrationId => "20261219135251_company_memberships";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -26,6 +26,87 @@ partial class ChatCraftContextModelSnapshot : ModelSnapshot
             .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
         NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
+
+        modelBuilder.Entity("ChatCraft.Domain.Models.Account.Company", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasMaxLength(256)
+                    .HasColumnType("character varying(256)")
+                    .HasColumnName("name");
+
+                b.HasKey("Id")
+                    .HasName("pk_companies");
+
+                b.ToTable("companies");
+
+                b.HasData(
+                    new
+                    {
+                        Id = new Guid("00000000-0000-0000-0000-000000000001"),
+                        Name = "Empresa principal"
+                    });
+            });
+
+        modelBuilder.Entity("ChatCraft.Domain.Models.Account.CompanyInvite", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<Guid>("CompanyId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("company_id");
+
+                b.Property<DateTimeOffset>("ExpiresAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("expires_at_utc");
+
+                b.Property<string>("TokenHash")
+                    .IsRequired()
+                    .HasMaxLength(128)
+                    .HasColumnType("character varying(128)")
+                    .HasColumnName("token_hash");
+
+                b.HasKey("Id")
+                    .HasName("pk_company_invites");
+
+                b.HasIndex("CompanyId")
+                    .HasDatabaseName("ix_company_invites_company_id");
+
+                b.HasIndex("TokenHash")
+                    .IsUnique()
+                    .HasDatabaseName("ix_company_invites_token_hash");
+
+                b.ToTable("company_invites");
+            });
+
+        modelBuilder.Entity("ChatCraft.Domain.Models.Account.CompanyMember", b =>
+            {
+                b.Property<Guid>("CompanyId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("company_id");
+
+                b.Property<Guid>("UserId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("user_id");
+
+                b.Property<bool>("IsAdmin")
+                    .HasColumnType("boolean")
+                    .HasColumnName("is_admin");
+
+                b.HasKey("CompanyId", "UserId")
+                    .HasName("pk_company_members");
+
+                b.HasIndex("UserId")
+                    .HasDatabaseName("ix_company_members_user_id");
+
+                b.ToTable("company_members");
+            });
 
         modelBuilder.Entity("ChatCraft.Domain.Models.Account.InstagramAccount", b =>
             {
@@ -44,6 +125,10 @@ partial class ChatCraftContextModelSnapshot : ModelSnapshot
                     .HasColumnType("character varying(255)")
                     .HasColumnName("business_id");
 
+                b.Property<Guid>("CompanyId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("company_id");
+
                 b.Property<string>("MetaAccountId")
                     .IsRequired()
                     .HasMaxLength(255)
@@ -61,6 +146,9 @@ partial class ChatCraftContextModelSnapshot : ModelSnapshot
 
                 b.HasKey("Id")
                     .HasName("pk_instagram_accounts");
+
+                b.HasIndex("CompanyId")
+                    .HasDatabaseName("ix_instagram_accounts_company_id");
 
                 b.HasIndex("MetaAccountId")
                     .IsUnique()
@@ -140,6 +228,39 @@ partial class ChatCraftContextModelSnapshot : ModelSnapshot
                     .HasDatabaseName("ix_oauth_states_state_hash");
 
                 b.ToTable("oauth_states");
+            });
+
+        modelBuilder.Entity("ChatCraft.Domain.Models.Account.PanelUser", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<string>("NormalizedUsername")
+                    .IsRequired()
+                    .HasMaxLength(256)
+                    .HasColumnType("character varying(256)")
+                    .HasColumnName("normalized_username");
+
+                b.Property<string>("PasswordHash")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("password_hash");
+
+                b.Property<string>("Username")
+                    .IsRequired()
+                    .HasMaxLength(256)
+                    .HasColumnType("character varying(256)")
+                    .HasColumnName("username");
+
+                b.HasKey("Id")
+                    .HasName("pk_panel_users");
+
+                b.HasIndex("NormalizedUsername")
+                    .IsUnique()
+                    .HasDatabaseName("ix_panel_users_normalized_username");
+
+                b.ToTable("panel_users");
             });
 
         modelBuilder.Entity("ChatCraft.Domain.Models.Automation.AutomationRevision", b =>
@@ -673,6 +794,43 @@ partial class ChatCraftContextModelSnapshot : ModelSnapshot
                     });
 
                 b.HasDiscriminator().HasValue("interaction_received");
+            });
+
+        modelBuilder.Entity("ChatCraft.Domain.Models.Account.CompanyInvite", b =>
+            {
+                b.HasOne("ChatCraft.Domain.Models.Account.Company", null)
+                    .WithMany()
+                    .HasForeignKey("CompanyId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired()
+                    .HasConstraintName("fk_company_invites_companies_company_id");
+            });
+
+        modelBuilder.Entity("ChatCraft.Domain.Models.Account.CompanyMember", b =>
+            {
+                b.HasOne("ChatCraft.Domain.Models.Account.Company", null)
+                    .WithMany()
+                    .HasForeignKey("CompanyId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired()
+                    .HasConstraintName("fk_company_members_companies_company_id");
+
+                b.HasOne("ChatCraft.Domain.Models.Account.PanelUser", null)
+                    .WithMany()
+                    .HasForeignKey("UserId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired()
+                    .HasConstraintName("fk_company_members_panel_users_user_id");
+            });
+
+        modelBuilder.Entity("ChatCraft.Domain.Models.Account.InstagramAccount", b =>
+            {
+                b.HasOne("ChatCraft.Domain.Models.Account.Company", null)
+                    .WithMany()
+                    .HasForeignKey("CompanyId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired()
+                    .HasConstraintName("fk_instagram_accounts_companies_company_id");
             });
 
         modelBuilder.Entity("ChatCraft.Domain.Models.Account.InstagramCredential", b =>

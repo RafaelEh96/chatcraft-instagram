@@ -3,12 +3,22 @@
 <PageTitle>ChatCraft · Automações para Instagram</PageTitle>
 <main class="entry home">
     <div class="entry-main">
-        <a class="wordmark" href="/"><img src="/mark.svg" alt="" />ChatCraft</a>
+        <a class="wordmark" href="/painel"><img src="/mark.svg" alt="" />ChatCraft</a>
         <div class="access">
             <div class="kicker">Automações para Instagram</div>
             <h1>Do comentário<br />à <em>conversa.</em></h1>
             <p>Responda aos comentários por mensagem direta e envie o material assim que a pessoa confirmar o interesse.</p>
-            <a class="primary" href="/painel" data-enhance-nav="false">Acessar o painel <svg viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></a>
+            <AuthorizeView>
+                <Authorized>
+                    <a class="primary" href="/painel" data-enhance-nav="false">Acessar o painel <svg viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></a>
+                </Authorized>
+                <NotAuthorized>
+                    <div class="home-actions">
+                        <a class="primary" href="/auth/cadastro" data-enhance-nav="false">Criar conta <svg viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></a>
+                        <a class="home-login" href="/auth/login" data-enhance-nav="false">Entrar</a>
+                    </div>
+                </NotAuthorized>
+            </AuthorizeView>
         </div>
         <footer class="entry-foot"><a href="/privacidade">Privacidade</a><span>·</span><a href="/exclusao-de-dados">Exclusão de dados</a></footer>
     </div>

@@ -34,3 +34,17 @@ body{margin:0}
 .access .error{font-size:14px;color:#9e2549;background:#fff2f5;border-radius:9px;padding:12px 15px;margin:-10px 0 20px}
 @media(max-width:820px){.entry{grid-template-columns:1fr;padding:0;gap:0}.entry-main{padding:30px 24px;gap:64px;min-height:100svh}.entry .art{display:none}.entry-main .wordmark{align-self:center}.entry-foot{font-size:13px}.access h1{font-size:32px}.access p{font-size:15px}.field input{font-size:16px}}
 @media(max-height:650px) and (min-width:821px){.entry{padding:12px}.entry-main{gap:28px;padding-block:10px}.art img{width:62vh}.art{padding:10px}.art h2{font-size:36px}}
+.alternate{text-align:center;color:#706d83;font-size:14px;margin-top:20px}
+.alternate a,.first-step{color:#6335e7;font-weight:650}
+.first-step{font-size:13px;margin-bottom:10px}
+.entry-main:has(.signup){gap:26px;padding-block:26px}
+.signup p{margin-bottom:19px;font-size:15px}
+.signup .error{margin-top:0}
+.signup label{margin-top:15px}
+.signup input{height:47px}
+.choice{display:flex;border-radius:12px;padding:4px;background:#f3f0fb;font-size:14px}
+.choice>*{flex:1;text-align:center;color:#655d7c;padding:10px 2px;border-radius:9px;font-weight:600}
+.choice strong{background:white;color:#6136dc;box-shadow:0 2px 5px #2f21581a}
+.signup small{display:block;color:#6d6680;line-height:1.5;margin-top:7px;font-size:13px}
+.signup .primary{margin-top:19px}
+.signup .alternate{margin-top:15px}

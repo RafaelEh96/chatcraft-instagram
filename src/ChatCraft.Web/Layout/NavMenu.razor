@@ -1,7 +1,15 @@
 <nav class="app-nav" aria-label="Navegação principal">
-    <a class="wordmark" href="/" aria-label="ChatCraft, início"><img src="/mark.svg" alt="" />ChatCraft</a>
+    <a class="wordmark" href="/painel" aria-label="ChatCraft, painel"><img src="/mark.svg" alt="" />ChatCraft</a>
     <NavLink class="nav-pill" href="/painel" Match="NavLinkMatch.All">
         <svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg>
         Automações
     </NavLink>
+    <AuthorizeView>
+        <Authorized>
+            <NavLink class="nav-pill companies-nav" href="/empresas">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 21h18M5 21V3h10v18m0-13h4v13M9 7h2m-2 4h2m-2 4h2"/></svg>
+                Empresas
+            </NavLink>
+        </Authorized>
+    </AuthorizeView>
 </nav>

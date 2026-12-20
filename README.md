@@ -2,6 +2,18 @@
 
 Este repositório contém três processos .NET independentes e os arquivos para executá-lo com PostgreSQL em Docker Compose. O Compose publica somente o Caddy nas portas 80/443. O painel e os endpoints OAuth/webhook passam por HTTPS; PostgreSQL, endpoints de saúde e a rede entre serviços não são publicados.
 
+## Cadastro e empresas
+
+1. Em `/auth/cadastro`, crie um usuário e uma empresa ou escolha **Tenho um convite**. Cada empresa nova fica sob a administração de quem a criou. O nome da empresa não dá acesso a uma equipe existente.
+2. Em `/painel`, o administrador autoriza um perfil profissional no diálogo da Meta. A configuração do aplicativo Meta e das URLs públicas é feita uma vez por ambiente. Se estiver pendente, a prévia continua disponível. O ChatCraft não cria perfis no Instagram nem solicita a senha da Meta.
+3. Selecione uma publicação e uma palavra-chave, confira as mensagens e salve. Para testar, comente a partir de outra conta e responda `QUERO` no Direct.
+
+Em **Empresas**, cada pessoa pode criar outras empresas e entrar em equipes por convite. Ao selecionar uma empresa, a sessão anterior é revogada. Inicie novamente qualquer autorização da Meta que estivesse em andamento. Na entrada seguinte, o painel abre a primeira empresa administrada ou, na falta dela, a primeira equipe disponível.
+
+Administradores podem conectar o Instagram, gerar códigos de uso único válidos por 24 horas e remover membros. Compartilhe o código por um canal privado. Membros podem consultar o catálogo e criar, editar e pausar as automações da empresa ativa. Um perfil do Instagram pertence a uma única empresa. A troca de empresa não transfere perfis.
+
+A migração preserva perfis anteriores na **Empresa principal**. O operador configurado por ambiente administra essa empresa e mantém acesso às métricas operacionais. Para atualizar uma instalação existente, atualize também a configuração do proxy para encaminhar `/auth/cadastro` à API. O cadastro está aberto a quem alcança essa rota. Ainda não há recuperação de senha por e-mail nem autenticação em dois fatores.
+
 ## Camadas da aplicação
 
 O Blazor Server usa `HttpClient` para chamar a API na rede privada. A API valida o cookie do operador em cada chamada. O Web não recebe conexão PostgreSQL, segredos da Meta ou as chaves usadas pela API para proteger credenciais. A API e os workers compartilham o banco e o chaveiro de credenciais. A fila persistente permite pausar os workers sem perder eventos recebidos.

@@ -22,6 +22,16 @@ public sealed class MetaApiOptions
     public bool QuickRepliesValidated { get; set; }
     public bool FollowerLookupValidated { get; set; }
 
+    public bool CanConnect
+    {
+        get
+        {
+            if (string.IsNullOrWhiteSpace(AppSecret) || string.IsNullOrWhiteSpace(WebhookVerifyToken)) return false;
+            try { _ = CreateOAuthUri("check"); return true; }
+            catch (Exception ex) when (ex is InvalidOperationException or UriFormatException) { return false; }
+        }
+    }
+
     public Uri GraphBaseUri
     {
         get

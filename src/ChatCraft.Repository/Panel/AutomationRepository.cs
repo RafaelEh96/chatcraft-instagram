@@ -19,26 +19,32 @@ public interface IAutomationRepository
     Task<bool> TrySaveAsync(CancellationToken ct);
 }
 
-public sealed class AutomationRepository(ChatCraftContext db) : IAutomationRepository
+public sealed class AutomationRepository(ChatCraftContext db, IPanelOwner owner) : IAutomationRepository
 {
+    private IQueryable<InstagramAccount> Accounts =>
+        db.InstagramAccounts.Where(account => account.CompanyId == owner.CompanyId);
+
+    private IQueryable<AutomationRule> Rules =>
+        db.AutomationRules.Where(rule => Accounts.Any(account => account.Id == rule.AccountId));
+
     public Task<List<AccountSummary>> ListAccountsAsync(DateTimeOffset now, CancellationToken ct) =>
-        db.InstagramAccounts.AsNoTracking().OrderBy(x => x.MetaAccountId)
+        Accounts.AsNoTracking().OrderBy(x => x.MetaAccountId)
             .Select(x => new AccountSummary(x.Id, x.MetaAccountId, x.Status,
                 x.Credentials.Any(c => c.Id == x.ActiveCredentialId && c.Status == ECredentialStatus.Active
                     && (c.ExpiresAtUtc == null || c.ExpiresAtUtc > now))))
             .ToListAsync(ct);
 
     public Task<List<AutomationRule>> ListRulesAsync(CancellationToken ct) =>
-        db.AutomationRules.AsNoTracking().Include(x => x.Revisions).OrderBy(x => x.CreatedAtUtc).ToListAsync(ct);
+        Rules.AsNoTracking().Include(x => x.Revisions).OrderBy(x => x.CreatedAtUtc).ToListAsync(ct);
 
     public Task<InstagramAccount?> FindAccountAsync(Guid id, CancellationToken ct) =>
-        db.InstagramAccounts.AsNoTracking().Include(x => x.Credentials).SingleOrDefaultAsync(x => x.Id == id, ct);
+        Accounts.AsNoTracking().Include(x => x.Credentials).SingleOrDefaultAsync(x => x.Id == id, ct);
 
     public Task<bool> AccountExistsAsync(Guid id, CancellationToken ct) =>
-        db.InstagramAccounts.AnyAsync(x => x.Id == id, ct);
+        Accounts.AnyAsync(x => x.Id == id, ct);
 
     public Task<AutomationRule?> FindRuleAsync(Guid accountId, Guid ruleId, CancellationToken ct) =>
-        db.AutomationRules.Include(x => x.Revisions)
+        Rules.Include(x => x.Revisions)
             .SingleOrDefaultAsync(x => x.Id == ruleId && x.AccountId == accountId, ct);
 
     public void Add(AutomationRule rule) => db.AutomationRules.Add(rule);

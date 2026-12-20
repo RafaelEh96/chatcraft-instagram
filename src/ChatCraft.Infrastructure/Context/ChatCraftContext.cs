@@ -11,6 +11,10 @@ namespace ChatCraft.Infrastructure.Context;
 
 public class ChatCraftContext(DbContextOptions options) : DbContext(options)
 {
+    public DbSet<PanelUser> PanelUsers { get; set; }
+    public DbSet<Company> Companies { get; set; }
+    public DbSet<CompanyMember> CompanyMembers { get; set; }
+    public DbSet<CompanyInvite> CompanyInvites { get; set; }
     public DbSet<InstagramAccount> InstagramAccounts { get; set; }
     public DbSet<InstagramCredential> InstagramCredentials { get; set; }
     public DbSet<InboundEvent> InboundEvents { get; set; }

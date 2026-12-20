@@ -33,7 +33,8 @@ public sealed class AutomationPanelTests
         await using var factory = new WebApplicationFactory<ChatCraft.Application.ApiProgram>().WithWebHostBuilder(builder =>
         {
             builder.UseSetting("ConnectionStrings:ChatCraft", connection);
-            builder.ConfigureServices(services => services.AddSingleton<IOperatorSession>(session));
+            builder.ConfigureServices(services => services.AddSingleton<IOperatorSession>(session)
+                .AddSingleton<ChatCraft.Repository.Panel.IPanelOwner>(session));
         });
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<ChatCraftContext>();
@@ -70,8 +71,9 @@ public sealed class AutomationPanelTests
         }
     }
 
-    private sealed class Session : IOperatorSession
+    private sealed class Session : IOperatorSession, ChatCraft.Repository.Panel.IPanelOwner
     {
+        public Guid CompanyId => Company.LegacyId;
         public bool Active { get; set; }
         public Task<bool> IsActiveAsync() => Task.FromResult(Active);
     }

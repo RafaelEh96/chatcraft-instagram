@@ -26,6 +26,26 @@ public sealed class PanelClient : IDisposable
     public Task<PanelFeatures> GetFeaturesAsync(CancellationToken ct = default) =>
         GetAsync<PanelFeatures>("features", ct);
 
+    public Task<CompanyList> GetCompaniesAsync(CancellationToken ct = default) =>
+        GetAsync<CompanyList>("companies", ct);
+
+    public async Task<IdRequest> JoinCompanyAsync(CompanyRequest request, CancellationToken ct = default)
+    {
+        using var response = await SendAsync("companies/join", JsonContent.Create(request), ct);
+        return await ReadAsync<IdRequest>(response, ct);
+    }
+
+    public async Task<InviteResponse> CreateInviteAsync(CancellationToken ct = default)
+    {
+        using var response = await SendAsync("companies/invite", JsonContent.Create(new { }), ct);
+        return await ReadAsync<InviteResponse>(response, ct);
+    }
+
+    public async Task RemoveMemberAsync(Guid memberId, CancellationToken ct = default)
+    {
+        using var response = await SendAsync("companies/remove", JsonContent.Create(new IdRequest(memberId)), ct);
+    }
+
     public Task<IReadOnlyList<PanelAccount>> GetAccountsAsync(CancellationToken ct = default) =>
         GetAsync<IReadOnlyList<PanelAccount>>("accounts", ct);
 

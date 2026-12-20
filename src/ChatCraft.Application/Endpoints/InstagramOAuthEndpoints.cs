@@ -11,54 +11,52 @@ internal static class InstagramOAuthEndpoints
 {
     internal static void MapInstagramOAuth(this IEndpointRouteBuilder routes)
     {
-        var group = routes.MapGroup("/integracoes/instagram/oauth").RequireAuthorization();
+        var group = routes.MapGroup("/integracoes/instagram/oauth")
+            .RequireAuthorization(policy => policy.RequireRole("Admin"));
         group.MapGet("/iniciar", StartAsync);
         group.MapGet("/callback", CallbackAsync);
     }
 
-    private static async Task<IResult> StartAsync(ClaimsPrincipal user, OAuthStateService states, CancellationToken ct)
+    private static IResult Panel(IConfiguration configuration, string result) =>
+        Results.Redirect((configuration["Frontend:PanelUrl"] ?? "/painel") + "?meta=" + result);
+
+    private static async Task<IResult> StartAsync(ClaimsPrincipal user, OAuthStateService states,
+        IConfiguration config, MetaApiOptions options, CancellationToken ct)
     {
         var session = user.FindFirstValue("sid");
         if (string.IsNullOrWhiteSpace(session)) return Results.Unauthorized();
-        try { return Results.Redirect((await states.StartAsync(session, ct)).AbsoluteUri); }
-        catch (InvalidOperationException)
-        {
-            return Results.Problem("A configuração Unified do Instagram está incompleta.", statusCode: 503);
-        }
+        if (!options.CanConnect) return Panel(config, "indisponivel");
+        return Results.Redirect((await states.StartAsync(session, ct)).AbsoluteUri);
     }
 
     private static async Task<IResult> CallbackAsync(HttpContext context, OAuthStateService states,
-        InstagramConnectionService connections, CancellationToken ct)
+        InstagramConnectionService connections, IConfiguration config, CancellationToken ct)
     {
         var query = context.Request.Query;
         var state = query["state"].ToString();
         var session = context.User.FindFirstValue("sid");
-        if (string.IsNullOrWhiteSpace(state) || string.IsNullOrWhiteSpace(session))
-            return Results.BadRequest("Retorno OAuth inválido.");
-        if (!await states.ConsumeAsync(state, session, ct))
-            return Results.BadRequest("State OAuth inválido, vencido ou já usado.");
-        if (!string.IsNullOrEmpty(query["error"]))
-            return Results.Content("A autorização foi cancelada. Volte ao painel e tente novamente.");
+        if (string.IsNullOrWhiteSpace(state) || string.IsNullOrWhiteSpace(session)
+            || !await states.ConsumeAsync(state, session, ct)) return Panel(config, "expirado");
+        if (!string.IsNullOrEmpty(query["error"])) return Panel(config, "cancelado");
         var code = query["code"].ToString();
-        if (string.IsNullOrWhiteSpace(code)) return Results.BadRequest("A Meta não retornou o código de autorização.");
+        if (string.IsNullOrWhiteSpace(code)) return Panel(config, "falha");
 
         try
         {
-            return await connections.ConnectAsync(code, ct) switch
+            var result = await connections.ConnectAsync(code, ct);
+            return Panel(config, result switch
             {
-                ConnectionResult.Connected => Results.Content("Conexão confirmada para um perfil, com inscrição do webhook aprovada."),
-                ConnectionResult.NoProfiles => Results.Content("Nenhum perfil profissional foi compartilhado com esta configuração Meta."),
-                ConnectionResult.MultipleProfiles => Results.Content("Compartilhe exatamente um perfil profissional nesta conexão MVP.", "text/plain", statusCode: 409),
-                _ => Results.Problem("Outra conexão foi concluída para esta conta. Recarregue o painel e tente novamente.", statusCode: 409)
-            };
+                ConnectionResult.Connected => "conectado",
+                ConnectionResult.NoProfiles => "nenhum",
+                ConnectionResult.MultipleProfiles => "varios",
+                ConnectionResult.OwnedByAnother or ConnectionResult.Conflict => "ocupado",
+                _ => "falha"
+            });
         }
-        catch (MetaApiException error)
+        catch (Exception error) when (error is MetaApiException or InvalidOperationException or HttpRequestException
+            || error is OperationCanceledException && !ct.IsCancellationRequested)
         {
-            return Results.Problem($"A Meta recusou uma etapa da conexão (HTTP {error.StatusCode}). A credencial anterior, se houver, continua ativa.", statusCode: 502);
-        }
-        catch (InvalidOperationException)
-        {
-            return Results.Problem("Não foi possível concluir a conexão. Confira a configuração e tente novamente.", statusCode: 502);
+            return Panel(config, "falha");
         }
     }
 }

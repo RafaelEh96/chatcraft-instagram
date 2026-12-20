@@ -1,3 +1,5 @@
+using ChatCraft.Application.Endpoints;
+using ChatCraft.Service.Accounts;
 using ChatCraft.Contracts.Panel;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -24,13 +26,19 @@ public static class PanelEndpoints
             {
                 return Results.Unauthorized();
             }
+            catch (MembershipException error)
+            {
+                return Results.BadRequest(new PanelError(error.Message));
+            }
             catch (PanelOperationException error)
             {
                 return Results.BadRequest(new PanelError(error.Message));
             }
         });
 
-        panel.MapGet("/features", (AutomationPanelBff api) => new PanelFeatures(api.FollowerLookupValidated));
+        panel.MapCompanies();
+        panel.MapGet("/features", (CompanySession session, PanelFeatures features) =>
+            features with { CompanyName = session.Current.Name, IsAdmin = session.Current.IsAdmin });
         panel.MapGet("/accounts", (AutomationPanelBff api, CancellationToken ct) => api.GetAccountsAsync(ct));
         panel.MapGet("/rules", (AutomationPanelBff api, CancellationToken ct) => api.GetRulesAsync(ct));
         panel.MapGet("/media/{accountId:guid}", (Guid accountId, AutomationPanelBff api, CancellationToken ct) =>

@@ -4,6 +4,7 @@ using ChatCraft.Contracts.Panel;
 using ChatCraft.Web;
 using System.Text.RegularExpressions;
 using ChatCraft.Domain.Enums;
+using ChatCraft.Domain.Models.Account;
 using ChatCraft.Infrastructure.Context;
 using ChatCraft.Infrastructure.Meta;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -29,6 +30,7 @@ public sealed class InstagramConnectionTests
             builder.UseSetting("Meta:GraphApiVersion", "v24.0");
             builder.UseSetting("Meta:AppId", "test");
             builder.UseSetting("Meta:AppSecret", "test-secret");
+            builder.UseSetting("Meta:WebhookVerifyToken", "test-verify");
             builder.UseSetting("Meta:ConfigId", "test-config");
             builder.UseSetting("Meta:RedirectUri", "https://localhost/integracoes/instagram/oauth/callback");
             builder.ConfigureServices(services => services.AddHttpClient("chatcraft-graph")
@@ -70,14 +72,34 @@ public sealed class InstagramConnectionTests
         try
         {
             var callback = await StartAsync();
-            Assert.Equal(HttpStatusCode.OK, (await client.GetAsync(callback)).StatusCode);
-            Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync(callback)).StatusCode);
+            Assert.Equal("/painel?meta=conectado", (await client.GetAsync(callback)).Headers.Location?.OriginalString);
+            Assert.Equal("/painel?meta=expirado", (await client.GetAsync(callback)).Headers.Location?.OriginalString);
             var connected = await db.InstagramAccounts.AsNoTracking().SingleAsync(x => x.MetaAccountId == graph.Account);
             Assert.Equal(EConnectionStatus.Operational, connected.Status);
             Assert.NotNull(connected.ActiveCredentialId);
+            Assert.Equal(Company.LegacyId, connected.CompanyId);
+
+            // A different company cannot replace the first company's credential, even
+            // when Graph returns the same Instagram asset to its administrator.
+            using var other = factory.CreateClient(new WebApplicationFactoryClientOptions
+                { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
+            var registration = await other.GetStringAsync("/auth/cadastro");
+            var csrf = Regex.Match(registration, "name=__RequestVerificationToken value=\"([^\"]+)").Groups[1].Value;
+            using var signup = new FormUrlEncodedContent(new Dictionary<string, string>
+            {
+                ["username"] = graph.Account.Replace("-", "_", StringComparison.Ordinal),
+                ["password"] = "senha longa de teste", ["company"] = graph.Account, ["__RequestVerificationToken"] = csrf
+            });
+            Assert.Equal(HttpStatusCode.Redirect, (await other.PostAsync("/auth/cadastro", signup)).StatusCode);
+            var redirect = (await other.GetAsync(start)).Headers.Location!;
+            var otherState = QueryHelpers.ParseQuery(redirect.Query)["state"].ToString();
+            var otherCallback = $"/integracoes/instagram/oauth/callback?state={otherState}&code=test-code";
+            Assert.Equal("/painel?meta=ocupado", (await other.GetAsync(otherCallback)).Headers.Location?.OriginalString);
+            Assert.Equal(HttpStatusCode.Forbidden, (await other.GetAsync("/metrics")).StatusCode);
+            Assert.Single(await db.InstagramCredentials.Where(x => x.AccountId == connected.Id).ToListAsync());
 
             graph.RefuseSubscription = true;
-            Assert.Equal(HttpStatusCode.BadGateway, (await client.GetAsync(await StartAsync())).StatusCode);
+            Assert.Equal("/painel?meta=falha", (await client.GetAsync(await StartAsync())).Headers.Location?.OriginalString);
             var account = await db.InstagramAccounts.AsNoTracking().Include(x => x.Credentials)
                 .SingleAsync(x => x.Id == connected.Id);
             Assert.Equal(connected.ActiveCredentialId, account.ActiveCredentialId);
@@ -88,6 +110,9 @@ public sealed class InstagramConnectionTests
         finally
         {
             await db.InstagramAccounts.Where(x => x.MetaAccountId == graph.Account).ExecuteDeleteAsync();
+            await db.Companies.Where(x => x.Name == graph.Account).ExecuteDeleteAsync();
+            var username = graph.Account.Replace("-", "_", StringComparison.Ordinal);
+            await db.PanelUsers.Where(x => x.Username == username).ExecuteDeleteAsync();
         }
     }
 

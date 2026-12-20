@@ -6,6 +6,7 @@ public class InstagramAccount
 {
     private readonly List<InstagramCredential> _credentials = [];
     public Guid Id { get; private set; }
+    public Guid CompanyId { get; private set; } = Company.LegacyId;
     public string MetaAccountId { get; private set; } = string.Empty;
     public string BusinessId { get; private set; } = string.Empty;
     public EConnectionStatus Status { get; private set; }
@@ -24,9 +25,11 @@ public class InstagramAccount
         EConnectionStatus status,
         long version,
         Guid? activeCredentialId,
-        IEnumerable<InstagramCredential> credentials)
+        IEnumerable<InstagramCredential> credentials,
+        Guid? companyId = null)
     {
         Id = Guid.CreateVersion7();
+        CompanyId = companyId ?? Company.LegacyId;
         MetaAccountId = metaAccountId;
         BusinessId = businessId;
         Status = status;

@@ -1,0 +1,201 @@
+@page "/empresas"
+@attribute [Authorize]
+@using ChatCraft.Contracts.Panel
+@using Microsoft.JSInterop
+@inject ChatCraft.Web.Panel.PanelClient Panel
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+
+<PageTitle>Empresas · ChatCraft</PageTitle>
+<main class="container-fluid panel-shell py-4 py-lg-5">
+    <header class="panel-heading">
+        <div>
+            <h1>Empresas</h1>
+            <p>Escolha a empresa para acessar suas automações e sua equipe.</p>
+        </div>
+        <a class="btn btn-outline-primary" href="/painel">Voltar ao painel</a>
+    </header>
+    @if (message.Length > 0)
+    {
+        <div class="alert @(failed ? "alert-danger" : "alert-success")" role="status">@message</div>
+    }
+    @if (data is null)
+    {
+        @if (busy) { <p role="status">Carregando empresas…</p> }
+        else { <button class="btn btn-outline-primary" @onclick="LoadAsync">Tentar novamente</button> }
+    }
+    else
+    {
+        <div class="company-grid">
+            <div class="company-column">
+                <section class="panel-card">
+                    <h2>Minhas empresas</h2>
+                    @if (data.Companies.Length == 0)
+                    {
+                        <p class="form-text">Crie uma empresa ou use um convite para começar.</p>
+                    }
+                    @foreach (var company in data.Companies)
+                    {
+                        <div @key="company.Id" class="company-row">
+                            <div>
+                                <strong>@company.Name</strong>
+                                @if (company.Id == addedId) { <span class="simulation">Nova</span> }
+                                <div class="form-text">@(company.IsAdmin ? "Administrador" : "Membro")</div>
+                                @if (data.Companies.Count(c => string.Equals(c.Name, company.Name, StringComparison.OrdinalIgnoreCase)) > 1)
+                                {
+                                    <code>ID @company.Id</code>
+                                }
+                            </div>
+                            @if (company.Id == data.ActiveId)
+                            {
+                                <span class="company-active">Ativa</span>
+                            }
+                            else
+                            {
+                                <form method="post" action="/empresas/selecionar">
+                                    <AntiforgeryToken />
+                                    <input name="id" type="hidden" value="@company.Id" />
+                                    <button class="btn btn-outline-primary btn-sm" disabled="@busy" aria-label="Selecionar @company.Name, @company.Id">Selecionar</button>
+                                </form>
+                            }
+                        </div>
+                    }
+                </section>
+                @if (Active is { } active)
+                {
+                    <section class="panel-card">
+                        <h2>Equipe de @active.Name</h2>
+                        @if (active.IsAdmin)
+                        {
+                            <p class="form-text">Cada código permite que uma pessoa entre como membro em até 24 horas.</p>
+                            <button class="btn btn-outline-primary mt-3" disabled="@(busy || !RendererInfo.IsInteractive)" @onclick="InviteAsync">Gerar convite</button>
+                            @if (invite.Length > 0)
+                            {
+                                <div class="invite-result">
+                                    <label class="form-label" for="invite-code">Código de uso único</label>
+                                    <input id="invite-code" class="form-control" value="@invite" readonly />
+                                    <button class="btn btn-primary btn-sm mt-2" @onclick="CopyAsync">Copiar código</button>
+                                    <div class="form-text" role="status">@copyStatus</div>
+                                </div>
+                            }
+                        }
+                        @foreach (var member in data.Members)
+                        {
+                            <div class="company-row" @key="member.Id">
+                                <div>
+                                    <strong>@member.Username</strong>
+                                    <div class="form-text">@(member.IsAdmin ? "Administrador" : "Membro")</div>
+                                </div>
+                                @if (active.IsAdmin && !member.IsAdmin)
+                                {
+                                    @if (confirmId == member.Id)
+                                    {
+                                        <div class="confirm-member">
+                                            <p>Remover o acesso de <strong>@member.Username</strong> a @active.Name?</p>
+                                            <button class="btn btn-danger btn-sm" disabled="@busy" @onclick="() => RemoveAsync(member.Id)">Confirmar remoção</button>
+                                            <button class="btn btn-light btn-sm" disabled="@busy" @onclick="() => confirmId = null">Cancelar</button>
+                                        </div>
+                                    }
+                                    else
+                                    {
+                                        <button class="btn btn-sm btn-outline-danger" disabled="@busy" @onclick="() => confirmId = member.Id">Remover</button>
+                                    }
+                                }
+                            </div>
+                        }
+                    </section>
+                }
+            </div>
+            <section class="panel-card">
+                <h2>Adicionar empresa</h2>
+                <div class="company-mode" role="group" aria-label="Como adicionar a empresa">
+                    <button aria-pressed="@(!joining ? "true" : "false")" disabled="@busy" @onclick="() => joining = false">Criar empresa</button>
+                    <button aria-pressed="@(joining ? "true" : "false")" disabled="@busy" @onclick="() => joining = true">Usar convite</button>
+                </div>
+                <form @onsubmit="JoinAsync" @onsubmit:preventDefault>
+                    <fieldset disabled="@(!RendererInfo.IsInteractive || busy)">
+                    @if (joining)
+                    {
+                        <label class="form-label" for="company-code">Código de convite</label>
+                        <input id="company-code" class="form-control" @bind="code" required maxlength="128" autocomplete="off" disabled="@busy" />
+                        <p class="form-text">Peça o código a um administrador da empresa.</p>
+                    }
+                    else
+                    {
+                        <label class="form-label" for="company-name">Nome da empresa</label>
+                        <input id="company-name" class="form-control" @bind="name" required minlength="2" maxlength="100" disabled="@busy" />
+                        <p class="form-text">Você será administrador da nova empresa.</p>
+                    }
+                    <button class="btn btn-primary mt-3 w-100" disabled="@busy">@(joining ? "Entrar na empresa" : "Criar empresa")</button>
+                    </fieldset>
+                </form>
+            </section>
+        </div>
+    }
+</main>
+
+@code {
+    private CompanyList? data;
+    private CompanyInfo? Active => data?.Companies.FirstOrDefault(x => x.Id == data.ActiveId);
+    private string name = "", code = "", invite = "", copyStatus = "", message = "";
+    private Guid? addedId, confirmId;
+    private bool joining, busy, failed;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private Task LoadAsync() => RunAsync(RefreshAsync);
+
+    private async Task RefreshAsync()
+    {
+        data = await Panel.GetCompaniesAsync();
+        confirmId = null;
+    }
+
+    private Task JoinAsync() => RunAsync(async () =>
+    {
+        var request = joining ? new CompanyRequest("", code.Trim()) : new CompanyRequest(name.Trim(), "");
+        addedId = (await Panel.JoinCompanyAsync(request)).Id;
+        name = code = "";
+        await RefreshAsync();
+        message = "Empresa adicionada. Selecione a nova empresa na lista para acessar o painel dela.";
+    });
+
+    private Task InviteAsync() => RunAsync(async () =>
+    {
+        copyStatus = "";
+        invite = (await Panel.CreateInviteAsync()).Code;
+    });
+
+    private async Task CopyAsync()
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("navigator.clipboard.writeText", invite);
+            copyStatus = "Código copiado.";
+        }
+        catch (JSException)
+        {
+            copyStatus = "Selecione o código acima e copie manualmente.";
+        }
+    }
+
+    private Task RemoveAsync(Guid id) => RunAsync(async () =>
+    {
+        if (confirmId != id) return;
+        await Panel.RemoveMemberAsync(id);
+        await RefreshAsync();
+        message = "Acesso removido desta empresa.";
+    });
+
+    private async Task RunAsync(Func<Task> operation)
+    {
+        if (busy) return;
+        busy = true;
+        message = "";
+        failed = false;
+        try { await operation(); }
+        catch (UnauthorizedAccessException) { Navigation.NavigateTo("/auth/login", forceLoad: true); }
+        catch (InvalidOperationException ex) { failed = true; message = ex.Message; }
+        finally { busy = false; }
+    }
+}

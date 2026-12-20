@@ -10,7 +10,11 @@ public static class PanelRegistration
 {
     public static IServiceCollection AddPanelApplication(this IServiceCollection services)
     {
-        services.AddSingleton(provider => new PanelFeatures(provider.GetRequiredService<MetaApiOptions>().FollowerLookupValidated));
+        services.AddSingleton(provider =>
+        {
+            var meta = provider.GetRequiredService<MetaApiOptions>();
+            return new PanelFeatures(meta.FollowerLookupValidated, meta.CanConnect);
+        });
         services.AddScoped<AutomationPanelBff>();
         services.AddScoped<AutomationService>();
         services.AddScoped<IAutomationRepository, AutomationRepository>();

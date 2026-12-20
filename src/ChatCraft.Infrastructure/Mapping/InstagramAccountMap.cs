@@ -35,6 +35,7 @@ public class InstagramAccountMap : IEntityTypeConfiguration<InstagramAccount>
             .HasMaxLength(255);
 
         builder.HasIndex(x => x.MetaAccountId).IsUnique();
+        builder.HasOne<Company>().WithMany().HasForeignKey(x => x.CompanyId).OnDelete(DeleteBehavior.Restrict);
         builder.Navigation(x => x.Credentials).UsePropertyAccessMode(PropertyAccessMode.Field);
     }
 }

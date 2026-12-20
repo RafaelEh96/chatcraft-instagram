@@ -21,7 +21,7 @@ public static class ChatCraftEndpoints
             var counts = await operations.CountAsync(ct);
             return Results.Ok(new { queued_jobs = counts.Queued, uncertain_jobs = counts.Uncertain,
                 operational_accounts = counts.OperationalAccounts });
-        }).RequireAuthorization();
+        }).RequireAuthorization(policy => policy.RequireRole("Operator"));
         routes.MapGet("/r/{token}", async (string token, HttpRequest request, TrackingService service, CancellationToken ct) =>
         {
             if (HttpMethods.IsHead(request.Method)) return Results.StatusCode(StatusCodes.Status405MethodNotAllowed);
